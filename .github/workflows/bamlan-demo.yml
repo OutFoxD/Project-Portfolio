@@ -1,0 +1,73 @@
+# Keeps protofox.at/bamlan on the newest BamLan build. Each BamLan release (OutFoxD/BamLan,
+# a public repo, so no token is needed to read it) carries the web demo, built for /bamlan,
+# as bamlan-web-demo.zip (BamLan's android-apk.yml). When the newest release with that zip
+# isn't the one in bamlan/VERSION, this unpacks it into bamlan/, commits it to main and
+# re-runs the Pages deploy (a push with the Actions token doesn't start it on its own).
+name: Update BamLan demo
+
+on:
+  schedule:
+    - cron: "23 * * * *"     # hourly; a run without a new release ends after one API call
+  workflow_dispatch:
+
+permissions:
+  contents: write    # commit the demo to main
+  actions: write     # start the Pages deploy
+
+concurrency:
+  group: bamlan-demo
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Newest BamLan release with a web demo
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          gh api 'repos/OutFoxD/BamLan/releases?per_page=20' --jq '
+            [.[] | select(.draft | not) | select(any(.assets[]; .name == "bamlan-web-demo.zip"))]
+            | first // empty | "\(.tag_name) \(.target_commitish)"' > "$RUNNER_TEMP/newest"
+          NEWEST=$(cat "$RUNNER_TEMP/newest")
+          HAVE=$(cat bamlan/VERSION 2>/dev/null || true)
+          echo "on the site: ${HAVE:-nothing}; newest release: ${NEWEST:-none}"
+          if [ -n "$NEWEST" ] && [ "$NEWEST" != "$HAVE" ]; then
+            echo "update=yes" >> "$GITHUB_OUTPUT"
+            echo "tag=${NEWEST%% *}" >> "$GITHUB_OUTPUT"
+            echo "marker=$NEWEST" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Unpack it into bamlan/
+        if: steps.release.outputs.update == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          MARKER: ${{ steps.release.outputs.marker }}
+        run: |
+          set -e
+          gh release download "$TAG" --repo OutFoxD/BamLan --pattern bamlan-web-demo.zip --dir "$RUNNER_TEMP"
+          rm -rf "$RUNNER_TEMP/demo" && mkdir "$RUNNER_TEMP/demo"
+          unzip -q "$RUNNER_TEMP/bamlan-web-demo.zip" -d "$RUNNER_TEMP/demo"
+          test -f "$RUNNER_TEMP/demo/index.html"
+          rm -rf bamlan && mv "$RUNNER_TEMP/demo" bamlan
+          echo "$MARKER" > bamlan/VERSION
+
+      - name: Commit and redeploy
+        if: steps.release.outputs.update == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -e
+          git config user.name  "bamlan-demo-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A bamlan
+          git commit -q -m "BamLan demo: ${TAG#v}"
+          git push origin HEAD:main
+          gh workflow run jekyll-gh-pages.yml --repo "${{ github.repository }}" --ref main
