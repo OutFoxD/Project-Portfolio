@@ -6,7 +6,7 @@
     ['', 'Home', 'Projects and how to reach me', 'Start', 'Projekte und wie du mich erreichst'],
     ['now/', 'Now', "What I'm up to at the moment", 'Jetzt', 'Was ich gerade mache'],
     ['bench/', 'Bench', "What's on the workbench", 'Werkbank', 'Was gerade auf der Werkbank liegt'],
-    ['sds/', 'Werkstatt-Galaxie', 'Workshop safety sheet (in German)', 'Werkstatt-Galaxie', 'Sicherheits-Merkblatt für die Werkstatt'],
+    ['sds/', 'Safety – SDS', 'Werkstatt-Galaxie safety sheet (in German)', 'Safety – SDS', 'Werkstatt-Galaxie, Sicherheits-Merkblatt'],
     ['brompton/', 'Brompton build', 'Parts list with cost and weight', 'Brompton-Aufbau', 'Teileliste mit Preis und Gewicht'],
     ['skitour/', 'Skitour', 'New snow, snow line and wind on a topo map', 'Skitour', 'Neuschnee, Schneefallgrenze und Wind auf der Topo-Karte'],
     ['bamlan/', 'BamLan', 'Web demo of my 3D printer app', 'BamLan', 'Web-Demo meiner 3D-Drucker-App'],
