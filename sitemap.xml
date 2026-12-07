@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Pages for search engines: the same list as the menu (assets/menu.js). Add new pages here too. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://protofox.at/</loc></url>
+  <url><loc>https://protofox.at/now/</loc></url>
+  <url><loc>https://protofox.at/bench/</loc></url>
+  <url><loc>https://protofox.at/sds/</loc></url>
+  <url><loc>https://protofox.at/brompton/</loc></url>
+  <url><loc>https://protofox.at/skitour/</loc></url>
+  <url><loc>https://protofox.at/bamlan/</loc></url>
+  <url><loc>https://protofox.at/community/</loc></url>
+</urlset>
