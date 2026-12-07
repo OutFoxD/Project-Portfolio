@@ -31,7 +31,8 @@ a:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--pf-orange);
 }
 .panel-top { display: flex; justify-content: flex-end; min-height: 36px; }
 .wordmark { margin: .25rem 0 0; padding-bottom: calc(4.75rem + 18px); }
-.wordmark img { display: block; width: min(100%, 60rem); height: auto; }
+.wordmark picture { display: block; }
+.wordmark img { display: block; width: min(100%, 60rem); height: auto; }  /* finer filament from 720px up, see _tools/printed.py */
 .hero {
   display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.5rem 3rem; align-items: start;
   padding-block: 2rem 0;

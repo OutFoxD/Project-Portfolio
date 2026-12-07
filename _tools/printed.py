@@ -5,6 +5,7 @@ Hilbert-curve top layer inside it, layer lines on the sides and a hard shadow.
 Run from the repo root:   python3 _tools/printed.py
 Needs:                    pip install shapely fonttools brotli
 Writes:                   assets/protofox-lockup.svg  (fox + wordmark, for the green header)
+                          assets/protofox-lockup-fine.svg  (same, finer filament: big screens)
                           assets/fox.svg              (flat fox: favicon and small spots)
                           _tools/out/avatar.svg       (square profile picture on green)
 Folders starting with _ are not published by GitHub Pages.
@@ -26,6 +27,7 @@ WHITE = "#ffffff"
 INK = "#1a1a1a"
 WORD_SIDE = "#c9c9c1"
 WALLS = 1
+FINE = 2.2                 # how much finer the big-screen lockup is printed
 
 # ---------------------------------------------------------------- fox (left half; mirrored at x=500)
 P = {
@@ -188,8 +190,9 @@ def word_geom(text, size, x0, baseline, tracking=-0.03):
     return unary_union(glyphs), x - tracking * size
 
 # ---------------------------------------------------------------- the pieces
-def lockup(fs=176):
-    """Fox badge and wordmark side by side, as in the site header. Transparent, meant for the green."""
+def lockup(fs=176, fine=1.0):
+    """Fox badge and wordmark side by side, as in the site header. Transparent, meant for the green.
+    fine > 1 prints it with a thinner line and lower layers, for screens where it shows large."""
     fox_h = fs * 1.5 / 1.3 * 1.05
     fox_w = fox_h * FOX_RATIO
     gap = fs * .4 / 1.3
@@ -197,13 +200,15 @@ def lockup(fs=176):
     tf = placer(fox_w / 2, mid, fox_h)
     regions, outline = fox_regions(tf)
     word, _ = word_geom("protofox", fs, fox_w + gap, mid + fs * .27)
-    depth = fs * .091; step = depth / 8
+    depth = fs * .091; step = depth / round(8 * fine ** .6)
     sh_off = (.42 * (depth + step * 4), .91 * (depth + step * 4))
     x0, y0, x1, y1 = unary_union([outline, word]).bounds
     pad = fs * .03
     vx, vy = x0 - pad, y0 - pad
     vw, vh = (x1 + sh_off[0] + pad) - vx, (y1 + sh_off[1] + pad) - vy
-    pitch = fs * .068; order = 5; tile = pitch * (1 << order)
+    pitch = fs * .068 / fine
+    order = max(5, math.ceil(math.log2(vh / pitch)))   # one row of tiles covers the full height
+    tile = pitch * (1 << order)
     curve = hilbert_d(order, pitch, vx, vy, math.ceil(vw / tile) + 1)
     sh = Sheet(pitch)
     sh.extrude([(outline, ORANGE_DARK), (word, WORD_SIDE)], depth, step, shadow=shade(GREEN, -.28))
@@ -238,6 +243,7 @@ if __name__ == "__main__":
     out = os.path.join(ROOT, "_tools", "out"); os.makedirs(out, exist_ok=True)
     svg, (w, h) = lockup()
     open(os.path.join(ROOT, "assets", "protofox-lockup.svg"), "w").write(svg)
+    open(os.path.join(ROOT, "assets", "protofox-lockup-fine.svg"), "w").write(lockup(fine=FINE)[0])
     open(os.path.join(ROOT, "assets", "fox.svg"), "w").write(flat_fox())
     open(os.path.join(out, "avatar.svg"), "w").write(avatar())
     print("lockup %.0f x %.0f, ratio %.3f" % (w, h, w / h))
