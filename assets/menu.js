@@ -8,6 +8,7 @@
     ['bench/', 'Bench', "What's on the workbench", 'Werkbank', 'Was gerade auf der Werkbank liegt'],
     ['sds/', 'Safety – SDS', 'Werkstatt-Galaxie safety sheet (in German)', 'Safety – SDS', 'Werkstatt-Galaxie, Sicherheits-Merkblatt'],
     ['brompton/', 'Brompton build', 'Parts list with cost and weight', 'Brompton-Aufbau', 'Teileliste mit Preis und Gewicht'],
+  ['brompton-colours/', 'Brompton colours', 'Try fork, frame and accent colours', 'Brompton-Farben', 'Gabel-, Rahmen- und Akzentfarben ausprobieren'],
     ['skitour/', 'Skitour', 'New snow, snow line and wind on a topo map', 'Skitour', 'Neuschnee, Schneefallgrenze und Wind auf der Topo-Karte'],
     ['bamlan/', 'BamLan', 'Web demo of my 3D printer app', 'BamLan', 'Web-Demo meiner 3D-Drucker-App'],
     ['community/', 'Community ideas', 'Hackathon and maker meetup links', 'Community-Ideen', 'Links zu Hackathon und Maker-Treffen'],

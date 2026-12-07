@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="../assets/lang.js?v=48a65cbb"></script>
+<title data-de="Brompton-Farbschema – Protofox">Brompton colour scheme – Protofox</title>
+<meta name="description" content="Try colours on the custom Brompton: fork and rear frame finish, and which small parts get the accent colour.">
+<link rel="canonical" href="https://protofox.at/brompton-colours/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Protofox">
+<meta property="og:locale" content="en_GB">
+<meta property="og:locale:alternate" content="de_AT">
+<meta property="og:title" content="Brompton colour scheme – Protofox">
+<meta property="og:description" content="Try colours on the custom Brompton: fork and rear frame finish, and which small parts get the accent colour.">
+<meta property="og:url" content="https://protofox.at/brompton-colours/">
+<meta property="og:image" content="https://protofox.at/assets/og/brompton-colours.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The 3D-printed protofox fox and wordmark on green">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/fox.svg?v=1a5eb316" type="image/svg+xml">
+<link rel="icon" href="../assets/icon-32.png?v=1d0ce7f5" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../assets/icon-180.png?v=5ae8c671">
+<meta name="theme-color" content="#587246">
+<link rel="stylesheet" href="../assets/protofox.css?v=73d66691">
+<style>
+/* Colour scheme for the Brompton build. Same tokens as /brompton/; the drawing stays in view while you pick. */
+:root {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --sunk: #eceee6;
+  --ink: #000000;
+  --muted: #55584f;
+  --line: #cfd3c5;
+  --accent: #3d5530;
+  --accent-soft: #e3ead9;
+  --hi: #f59c00;
+  --hi-soft: #fdeccb;
+  --good: #2c7a4b;
+  --warn: #a8670a;
+  --bad: #b03a30;
+  --font-display: var(--pf-sans);
+  --font-body: var(--pf-sans);
+  --font-data: var(--pf-sans);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1b2216; --surface: #232b1d; --sunk: #2b3424; --ink: #f1f3ea; --muted: #aeb5a2; --line: #3f4a35;
+    --accent: #b5d199; --accent-soft: #2f3c26; --hi: #f59c00; --hi-soft: #3f3113;
+    --good: #6cc08f; --warn: #e2a64a; --bad: #ec7b70; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1b2216; --surface: #232b1d; --sunk: #2b3424; --ink: #f1f3ea; --muted: #aeb5a2; --line: #3f4a35;
+  --accent: #b5d199; --accent-soft: #2f3c26; --hi: #f59c00; --hi-soft: #3f3113;
+  --good: #6cc08f; --warn: #e2a64a; --bad: #ec7b70; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.5; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-inline: 16px; padding-block: 28px 56px; display: grid; gap: 32px; }
+h1 { font-family: var(--font-display); font-size: clamp(2.2rem, 6vw, 4.6rem); font-weight: 800; font-stretch: 125%; letter-spacing: -.035em; line-height: 1.05; text-wrap: balance; margin: 0; }
+p { margin: 0; max-width: 68ch; }
+a { color: var(--accent); }
+.small { font-size: 0.875rem; color: var(--muted); }
+header { display: grid; gap: 14px; }
+.lede { font-size: 1.1rem; color: var(--muted); }
+
+.cs { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.cs-fig { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); margin: 0; background: #ecebe7; border: 1px solid var(--line); }
+.cs-fig svg { display: block; width: 100%; height: auto; }
+.cs-controls { display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); min-width: 0; }
+.cs-wide { grid-column: 1 / -1; }
+fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; min-width: 0; }
+legend { font-family: var(--font-display); font-size: 1.15rem; font-weight: 600; padding: 0; margin-bottom: 8px; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.opt { position: relative; display: grid; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 0; cursor: pointer; }
+.opt input { position: absolute; opacity: 0; pointer-events: none; }
+.opt .nm { font-weight: 600; }
+.opt:hover { border-color: var(--accent); }
+.opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cs-colour { display: flex; align-items: center; gap: 10px; }
+.cs-colour input { width: 48px; height: 44px; padding: 0; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+.cs-colour input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 820px) {
+  .cs { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  /* on a phone the drawing sticks to the top, so ticking a part further down still shows it */
+  .cs-fig { top: 0; z-index: 2; box-shadow: 0 6px 16px rgb(0 0 0 / 0.14); margin-inline: -16px; border-inline: 0; }
+  .cs-fig svg { max-height: 38vh; }
+}
+</style>
+</head>
+<body>
+<nav class="pf-bar" aria-label="Site">
+  <a class="pf-home" href="../"><img src="../assets/protofox-lockup.svg?v=2061a5a7" width="1217" height="246" alt="protofox, home" data-de-alt="protofox, Startseite"></a>
+  <button type="button" class="pf-menu-btn" aria-label="Menu" data-de-aria-label="Menü" hidden><span></span><span></span><span></span></button>
+</nav>
+<div class="wrap">
+
+<header>
+  <h1 data-de="Brompton-Farbschema">Brompton colour scheme</h1>
+  <p class="lede"><span data-l="en">Yellow main frame with black stem, bar, seatpost and mudguards. Pick the fork and rear frame finish, then choose which small parts get the accent colour. A schematic drawing, not to scale. Your choices are saved in this browser.</span><span data-l="de">Gelber Hauptrahmen mit schwarzem Vorbau, Lenker, Sattelstütze und Schutzblechen. Wähle die Oberfläche von Gabel und Hinterbau, dann welche Kleinteile die Akzentfarbe bekommen. Eine schematische Zeichnung, nicht maßstabsgetreu. Deine Auswahl wird in diesem Browser gespeichert.</span></p>
+  <p class="small"><span data-l="en">Parts, weights and prices are on the <a href="../brompton/">Brompton build</a> page.</span><span data-l="de">Teile, Gewichte und Preise stehen auf der Seite <a href="../brompton/">Brompton-Aufbau</a>.</span></p>
+</header>
+
+<section class="cs" id="colours" aria-label="Colour scheme" data-de-aria-label="Farbschema">
+  <figure class="cs-fig">
+<svg viewBox="0 0 900 600" id="cs-bike" role="img" aria-label="Side view of the bike in the chosen colours" data-de-aria-label="Seitenansicht des Rads in den gewählten Farben" style="--c-fork:#1c1c1e;--c-rear:#8f8a83;--c-stem:#1c1c1e;--c-headset:#1c1c1e;--c-hingeLevers:#1c1c1e;--c-hingeClamps:#1c1c1e;--c-seatClamp:#1c1c1e;--c-saddleClamp:#7b2fbe;--c-suspension:#1c1c1e;--c-easyWheels:#1c1c1e;--c-fenderWheel:#7b2fbe;--c-chainringBolts:#1c1c1e;--c-brakeLevers:#7b2fbe;--c-chainring:#1c1c1e;--c-crankSpider:#1c1c1e;--c-crankArms:#1c1c1e;--c-carrierBlock:#1c1c1e;--c-chainTensioner:#1c1c1e;--c-pedals:#1c1c1e;--c-grips:#1c1c1e;--c-frameClip:#1c1c1e;--c-stemCatcher:#1c1c1e">
+<rect x="0" y="565" width="900" height="35" style="fill: #cfccc5"></rect>
+<g style="fill: none; stroke: #18181a; stroke-width: 18">
+<circle cx="190" cy="450" r="106"></circle>
+<circle cx="700" cy="450" r="106"></circle>
+</g>
+<g style="fill: none; stroke: #2c2c2e; stroke-width: 8">
+<circle cx="190" cy="450" r="92"></circle>
+<circle cx="700" cy="450" r="92"></circle>
+</g>
+<g style="stroke: #4a4a4c; stroke-width: 1.5">
+<line x1="98" y1="450" x2="282" y2="450"></line>
+<line x1="190" y1="358" x2="190" y2="542"></line>
+<line x1="125" y1="385" x2="255" y2="515"></line>
+<line x1="125" y1="515" x2="255" y2="385"></line>
+<line x1="608" y1="450" x2="792" y2="450"></line>
+<line x1="700" y1="358" x2="700" y2="542"></line>
+<line x1="635" y1="385" x2="765" y2="515"></line>
+<line x1="635" y1="515" x2="765" y2="385"></line>
+</g>
+<g style="fill: none; stroke: #1c1c1e; stroke-width: 5; stroke-linecap: round">
+<path d="M 291.6 378.9 A 124 124 0 0 0 67.9 471.5"></path>
+<path d="M 583.5 407.6 A 124 124 0 0 1 816.5 407.6"></path>
+</g>
+<circle cx="74" cy="383" r="10" style="fill: #1c1c1e"></circle>
+<circle cx="74" cy="383" r="5" style="fill: var(--c-fenderWheel)"></circle>
+<g style="fill: none; stroke: #2a2a2c; stroke-width: 3">
+<line x1="190" y1="437" x2="372" y2="396"></line>
+<line x1="372" y1="488" x2="215" y2="509"></line>
+<line x1="190" y1="450" x2="215" y2="500" style="stroke: var(--c-chainTensioner); stroke-width: 6"></line>
+</g>
+<circle cx="215" cy="500" r="9" style="fill: var(--c-chainTensioner)"></circle>
+<path d="M 352 456 L 190 450 L 296 346 Z" style="fill: none; stroke: var(--c-rear); stroke-width: 11; stroke-linejoin: round"></path>
+<line x1="270" y1="372" x2="262" y2="340" style="stroke: var(--c-rear); stroke-width: 7"></line>
+<circle cx="190" cy="450" r="13" style="fill: #2a2a2c"></circle>
+<circle cx="262" cy="338" r="17" style="fill: #1c1c1e"></circle>
+<circle cx="262" cy="338" r="9" style="fill: var(--c-easyWheels)"></circle>
+<line x1="302" y1="345" x2="318" y2="343" style="stroke: #1c1c1e; stroke-width: 20"></line>
+<line x1="318" y1="343" x2="336" y2="341" style="stroke: var(--c-suspension); stroke-width: 22"></line>
+<path d="M 628 340 Q 640 410 700 450" style="fill: none; stroke: var(--c-fork); stroke-width: 13; stroke-linecap: round"></path>
+<circle cx="700" cy="450" r="7" style="fill: #2a2a2c"></circle>
+<rect x="634" y="342" width="16" height="20" rx="3" style="fill: #1c1c1e"></rect>
+<line x1="332" y1="318" x2="268" y2="122" style="stroke: #1c1c1e; stroke-width: 15"></line>
+<path d="M 215 112 Q 240 100 290 104 L 322 110 Q 328 116 318 119 L 232 122 Q 212 122 215 112 Z" style="fill: #1c1c1e"></path>
+<line x1="234" y1="124" x2="304" y2="121" style="stroke: #77777c; stroke-width: 3; stroke-linecap: round"></line>
+<rect x="253" y="118" width="32" height="20" rx="6" style="fill: var(--c-saddleClamp); stroke: #5a5a5e; stroke-width: 1.5"></rect>
+<g style="fill: none; stroke: #f5c518; stroke-linecap: round">
+<line x1="372" y1="442" x2="326" y2="300" style="stroke-width: 24"></line>
+<path d="M 330 318 Q 470 262 612 300" style="stroke-width: 28"></path>
+<path d="M 354 384 Q 372 340 412 305" style="stroke-width: 10"></path>
+<line x1="610" y1="264" x2="626" y2="330" style="stroke-width: 26; stroke-linecap: butt"></line>
+</g>
+<circle cx="372" cy="442" r="17" style="fill: #f5c518"></circle>
+<rect x="497" y="268" width="16" height="36" rx="3" style="fill: var(--c-hingeClamps)"></rect>
+<rect x="499" y="304" width="12" height="15" rx="4" style="fill: var(--c-hingeLevers)"></rect>
+<line x1="318" y1="297" x2="294" y2="305" style="stroke: var(--c-seatClamp); stroke-width: 8; stroke-linecap: round"></line>
+<line x1="608" y1="255" x2="610" y2="264" style="stroke: var(--c-headset); stroke-width: 29"></line>
+<line x1="626" y1="330" x2="628" y2="339" style="stroke: var(--c-headset); stroke-width: 29"></line>
+<rect x="632" y="284" width="14" height="26" rx="2" style="fill: var(--c-carrierBlock)"></rect>
+<rect x="338" y="352" width="9" height="13" rx="2" style="fill: var(--c-frameClip)"></rect>
+<path d="M 607 252 L 600 215 Q 590 160 598 100" style="fill: none; stroke: var(--c-stem); stroke-width: 22; stroke-linecap: butt"></path>
+<rect x="594" y="226" width="20" height="18" rx="3" style="fill: var(--c-hingeClamps)"></rect>
+<rect x="581" y="228" width="13" height="14" rx="4" style="fill: var(--c-hingeLevers)"></rect>
+<circle cx="585" cy="168" r="6" style="fill: var(--c-stemCatcher)"></circle>
+<path d="M 596 80 Q 664 180 606 280" style="fill: none; stroke: #222224; stroke-width: 2"></path>
+<path d="M 598 102 Q 592 80 580 66" style="fill: none; stroke: #1c1c1e; stroke-width: 12; stroke-linecap: round"></path>
+<line x1="556" y1="62" x2="606" y2="60" style="stroke: var(--c-grips); stroke-width: 18; stroke-linecap: round"></line>
+<path d="M 592 70 Q 614 84 624 102" style="fill: none; stroke: var(--c-brakeLevers); stroke-width: 6; stroke-linecap: round"></path>
+<circle cx="372" cy="442" r="46" style="fill: none; stroke: var(--c-chainring); stroke-width: 9"></circle>
+<g style="stroke: var(--c-crankSpider); stroke-width: 7">
+<line x1="344" y1="414" x2="400" y2="470"></line>
+<line x1="344" y1="470" x2="400" y2="414"></line>
+</g>
+<g style="fill: var(--c-chainringBolts)">
+<circle cx="391" cy="461" r="4"></circle>
+<circle cx="353" cy="423" r="4"></circle>
+<circle cx="391" cy="423" r="4"></circle>
+<circle cx="353" cy="461" r="4"></circle>
+</g>
+<line x1="372" y1="442" x2="414" y2="512" style="stroke: var(--c-crankArms); stroke-width: 12; stroke-linecap: round"></line>
+<circle cx="372" cy="442" r="7" style="fill: #3a3a3c"></circle>
+<rect x="394" y="508" width="46" height="11" rx="3" style="fill: var(--c-pedals)"></rect>
+</svg>
+  </figure>
+  <div class="cs-controls">
+    <fieldset>
+      <legend><span data-l="en">Fork</span><span data-l="de">Gabel</span></legend>
+      <div class="seg" id="cs-fork"></div>
+    </fieldset>
+    <fieldset>
+      <legend><span data-l="en">Rear frame</span><span data-l="de">Hinterbau</span></legend>
+      <div class="seg" id="cs-rear"></div>
+    </fieldset>
+    <fieldset class="cs-wide">
+      <legend><span data-l="en">Accent set</span><span data-l="de">Akzent-Set</span></legend>
+      <div class="seg" id="cs-set"></div>
+      <p class="small"><span data-l="en">Three or fewer accent parts keeps a bright frame calm. A set is a starting point; adjust single parts below.</span><span data-l="de">Mit drei oder weniger Akzentteilen bleibt ein knalliger Rahmen ruhig. Ein Set ist nur der Anfang; einzelne Teile stellst du darunter ein.</span></p>
+    </fieldset>
+    <fieldset class="cs-wide">
+      <legend><span data-l="en">Accent parts</span><span data-l="de">Akzentteile</span></legend>
+      <div class="seg" id="cs-parts"></div>
+    </fieldset>
+    <fieldset class="cs-wide">
+      <legend><span data-l="en">Accent colour</span><span data-l="de">Akzentfarbe</span></legend>
+      <label class="cs-colour" for="cs-accent"><input type="color" id="cs-accent" value="#7b2fbe"> <span class="small"><span data-l="en">Anodised purple by default</span><span data-l="de">Standard ist eloxiertes Lila</span></span></label>
+    </fieldset>
+  </div>
+</section>
+
+</div>
+
+<script>
+/* Colour scheme preview: sets CSS variables on the bike drawing. Saved in this browser only. */
+(function () {
+  var KEY = "brompton-colours-v1";
+  var BLACK = "#1c1c1e", TI = "#8f8a83";
+  function de() { return !!(window.pfLang && window.pfLang.get() === "de"); }
+  function say(x) { return de() ? x[2] : x[1]; }
+  var FIN = [["black", "Matte black", "Mattschwarz"], ["ti", "Titanium", "Titan"]];
+  var PARTS = [["brakeLevers", "Brake levers", "Bremshebel"], ["fenderWheel", "Mudguard wheel", "Schutzblechrolle"], ["saddleClamp", "Pentaclip", "Pentaclip"],
+               ["easyWheels", "Easy wheels", "Easy Wheels"], ["hingeLevers", "Hinge levers", "Gelenkhebel"], ["seatClamp", "Seatpost clamp", "Sattelklemme"],
+               ["headset", "Headset", "Steuersatz"], ["suspension", "Suspension block", "Federelement"], ["chainringBolts", "Chainring bolts", "Kettenblattschrauben"],
+               ["hingeClamps", "Hinge clamps", "Gelenkklemmen"], ["chainring", "Chainring", "Kettenblatt"], ["crankSpider", "Crank spider", "Kurbelspider"],
+               ["crankArms", "Crank arms", "Kurbelarme"], ["carrierBlock", "Front carrier block", "Gepäckträgerblock vorn"], ["chainTensioner", "Chain tensioner", "Kettenspanner"],
+               ["pedals", "Pedals", "Pedale"], ["grips", "Grips", "Griffe"], ["frameClip", "Rear frame clip", "Hinterbau-Clip"], ["stemCatcher", "Stem catcher", "Vorbau-Halter"]];
+  var SETS = [["trio", "Trio", "Trio", ["brakeLevers", "fenderWheel", "saddleClamp"]],
+              ["two", "Just two", "Nur zwei", ["brakeLevers", "fenderWheel"]],
+              ["fold", "Fold points", "Faltpunkte", ["hingeLevers", "seatClamp", "saddleClamp"]],
+              ["matched", "Matched set", "Passendes Set", ["headset", "seatClamp", "easyWheels", "fenderWheel"]],
+              ["none", "All black", "Ganz schwarz", []]];
+  var st = { fork: "black", rear: "ti", accent: "#7b2fbe", on: SETS[0][3].slice() };
+  try {
+    var s = JSON.parse(window.localStorage.getItem(KEY) || "null");
+    if (s && s.v === 1) {
+      if (s.fork === "black" || s.fork === "ti") st.fork = s.fork;
+      if (s.rear === "black" || s.rear === "ti") st.rear = s.rear;
+      if (/^#[0-9a-f]{6}$/i.test(s.accent)) st.accent = s.accent;
+      if (Array.isArray(s.on)) st.on = s.on.filter(function (k) { return PARTS.some(function (p) { return p[0] === k; }); });
+    }
+  } catch (e) {}
+  var bike = document.getElementById("cs-bike");
+  function opt(type, name, value, label, checked) {
+    var id = name + "-" + value;
+    return '<label class="opt" for="' + id + '"><input type="' + type + '" name="' + name + '" id="' + id + '" value="' + value + '"' +
+      (checked ? " checked" : "") + '><span class="nm">' + label + '</span></label>';
+  }
+  function setId() {
+    var cur = st.on.slice().sort().join(",");
+    for (var i = 0; i < SETS.length; i++) if (SETS[i][3].slice().sort().join(",") === cur) return SETS[i][0];
+    return "";
+  }
+  function finish(id) { return id === "ti" ? TI : BLACK; }
+  function draw() {
+    document.getElementById("cs-fork").innerHTML = FIN.map(function (f) { return opt("radio", "cs-fork", f[0], say(f), st.fork === f[0]); }).join("");
+    document.getElementById("cs-rear").innerHTML = FIN.map(function (f) { return opt("radio", "cs-rear", f[0], say(f), st.rear === f[0]); }).join("");
+    var cur = setId();
+    document.getElementById("cs-set").innerHTML = SETS.map(function (x) { return opt("radio", "cs-set", x[0], say(x), cur === x[0]); }).join("");
+    document.getElementById("cs-parts").innerHTML = PARTS.map(function (p) { return opt("checkbox", "cs-part", p[0], say(p), st.on.indexOf(p[0]) >= 0); }).join("");
+    document.getElementById("cs-accent").value = st.accent;
+    bike.style.setProperty("--c-fork", finish(st.fork));
+    bike.style.setProperty("--c-rear", finish(st.rear));
+    PARTS.forEach(function (p) { bike.style.setProperty("--c-" + p[0], st.on.indexOf(p[0]) >= 0 ? st.accent : BLACK); });
+    try { window.localStorage.setItem(KEY, JSON.stringify({ v: 1, fork: st.fork, rear: st.rear, accent: st.accent, on: st.on })); } catch (e) {}
+  }
+  function redraw(focusId) {
+    draw();
+    var el = focusId && document.getElementById(focusId);
+    if (el) el.focus();
+  }
+  document.getElementById("colours").addEventListener("change", function (ev) {
+    var t = ev.target;
+    if (t.name === "cs-fork") st.fork = t.value;
+    else if (t.name === "cs-rear") st.rear = t.value;
+    else if (t.name === "cs-set") { SETS.forEach(function (x) { if (x[0] === t.value) st.on = x[3].slice(); }); }
+    else if (t.name === "cs-part") { st.on = st.on.filter(function (k) { return k !== t.value; }); if (t.checked) st.on.push(t.value); }
+    else if (t.id === "cs-accent") st.accent = t.value;
+    redraw(t.id);
+  });
+  /* the colour well updates the drawing while you drag, not only when the picker closes */
+  document.getElementById("cs-accent").addEventListener("input", function (ev) {
+    st.accent = ev.target.value;
+    PARTS.forEach(function (p) { if (st.on.indexOf(p[0]) >= 0) bike.style.setProperty("--c-" + p[0], st.accent); });
+  });
+  if (window.pfLang) window.pfLang.on(function () { redraw(document.activeElement && document.activeElement.id); });
+  draw();
+})();
+</script>
+<script src="../assets/menu.js?v=a3863d70" defer></script>
+</body>
+</html>
