@@ -44,8 +44,57 @@
 .pf-bar a { color: inherit; text-decoration: underline; text-underline-offset: .18em; text-decoration-thickness: 1px; }
 .pf-bar a:hover { text-decoration-thickness: 3px; }
 .pf-bar a:focus-visible { outline: 3px solid var(--pf-orange); outline-offset: 2px; }
-.pf-bar .pf-home {
-  display: inline-flex; align-items: center; gap: .4rem; margin-right: auto;
-  font-weight: 900; font-stretch: 125%; font-size: 1.3rem; letter-spacing: -.03em; text-decoration: none;
+.pf-bar .pf-home { display: block; margin-right: auto; text-decoration: none; }
+.pf-bar .pf-home img { display: block; height: 2.6rem; width: auto; }
+
+/* ---------- the three-bar menu (built by menu.js) */
+.pf-menu-btn {
+  flex: none; width: 44px; height: 44px; margin: -4px -8px -4px 0; padding: 0;
+  display: inline-grid; place-content: center; gap: 5px;
+  background: none; border: 0; border-radius: 6px; color: var(--pf-on-paint); cursor: pointer;
 }
-.pf-bar .pf-home img { width: 1.5rem; height: 1.5rem; display: block; }
+.pf-menu-btn[hidden] { display: none; }
+.pf-menu-btn span { display: block; width: 26px; height: 3px; border-radius: 2px; background: currentColor; transition: width .15s; }
+.pf-menu-btn:hover span:nth-child(2) { width: 18px; }
+.pf-menu-btn:focus-visible, .pf-menu-close:focus-visible, .pf-menu a:focus-visible { outline: 3px solid var(--pf-orange); outline-offset: 2px; }
+
+.pf-menu { position: fixed; inset: 0; z-index: 5000; }
+.pf-menu[hidden] { display: none; }
+.pf-menu-backdrop { position: absolute; inset: 0; background: rgba(12, 16, 10, .55); opacity: 0; transition: opacity .3s; touch-action: none; }
+.pf-menu-panel {
+  position: absolute; top: 0; right: 0; bottom: 0; width: min(23rem, 88vw);
+  display: flex; flex-direction: column; gap: 1.25rem; overflow-y: auto; overscroll-behavior: contain;
+  padding: max(.75rem, env(safe-area-inset-top, 0px)) max(1.25rem, env(safe-area-inset-right, 0px)) max(1.5rem, env(safe-area-inset-bottom, 0px)) 2.1rem;
+  background: var(--pf-paint); color: var(--pf-on-paint); font-family: var(--pf-sans);
+  /* the same hand-masked paint line, running down the left side */
+  clip-path: polygon(14px 0, 100% 0, 100% 100%, 9px 100%, 15px 93%, 6px 86%, 12px 79%, 3px 71%, 13px 62%, 7px 54%, 15px 46%, 2px 37%, 10px 28%, 5px 19%, 16px 10%, 8px 4%);
+  transform: translateX(100%); transition: transform .32s cubic-bezier(.2, .8, .2, 1);
+  touch-action: pan-y;
+}
+.pf-menu.open .pf-menu-backdrop { opacity: 1; }
+.pf-menu.open .pf-menu-panel { transform: none; }
+.pf-menu.dragging .pf-menu-panel, .pf-menu.dragging .pf-menu-backdrop { transition: none; }
+.pf-menu-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 44px; }
+.pf-menu-hint { font-size: .9rem; opacity: 0; }
+@media (pointer: coarse) { .pf-menu-hint { opacity: .85; } }
+.pf-menu-close {
+  margin-left: auto; width: 44px; height: 44px; padding: 0; position: relative;
+  background: none; border: 0; border-radius: 6px; color: inherit; cursor: pointer;
+}
+.pf-menu-close span { position: absolute; left: 9px; top: 20px; width: 26px; height: 3px; border-radius: 2px; background: currentColor; transform: rotate(45deg); }
+.pf-menu-close span + span { transform: rotate(-45deg); }
+.pf-menu ul { list-style: none; margin: 0; padding: 0; }
+.pf-menu li + li { border-top: 1px dashed rgba(255, 255, 255, .35); }
+.pf-menu-else { border-top: 3px solid rgba(255, 255, 255, .9); }
+.pf-menu a { display: grid; gap: .1rem; padding: .7rem 0 .75rem; color: inherit; text-decoration: none; }
+.pf-menu a .t { font-weight: 800; font-stretch: 112%; font-size: 1.45rem; line-height: 1.1; letter-spacing: -.02em; }
+.pf-menu a .d { font: italic 400 .98rem/1.35 var(--pf-serif); }
+.pf-menu a:hover .t { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: .15em; }
+.pf-menu a[aria-current="page"] .t::before {
+  content: ""; display: inline-block; width: 1.05em; height: 1.05em; margin-right: .35em; vertical-align: -.12em;
+  background: url("fox.svg") center / contain no-repeat;
+}
+html.pf-menu-lock, html.pf-menu-lock body { overflow: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .pf-menu-panel, .pf-menu-backdrop, .pf-menu-btn span { transition: none; }
+}
