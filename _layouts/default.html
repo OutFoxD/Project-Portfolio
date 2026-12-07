@@ -1,29 +1,39 @@
 <!doctype html>
 {%- comment -%}
-  The home page. All the words and photos come from readme.md, so keep editing that file as before.
+  The home page. The English words and photos come from readme.md, the German ones from
+  _includes/readme.de.md, so keep editing those two files as before. Both are on the page;
+  assets/lang.js shows one of them (the EN/DE switch sits at the top of the menu).
   This layout only rearranges what the Markdown produces:
     text before the first ## goes in the header, every ## becomes a section,
     and inside a project the part up to the end of the list goes left, photos go right.
 {%- endcomment -%}
-{%- assign body = content
+{%- capture readme_de -%}{% include readme.de.md %}{%- endcapture -%}
+{%- assign html_de = readme_de | markdownify -%}
+{%- assign body = content | append: '<!--pf-lang-split-->' | append: html_de
   | replace: '🚀 ', '' | replace: '🛠️ ', '' | replace: '🔋📟🤖🔌 ', '' | replace: '💻 ', '' | replace: '📫 ', '' | replace: '✨ ', ''
   | replace: '<img ', '<img loading="lazy" decoding="async" '
   | replace: '<li><strong>Description:</strong> ', '<li>'
   | replace: '<li><strong>Goals:</strong>', '<li class="meta"><strong>Goals:</strong>'
   | replace: '<li><strong>Technologies Used:</strong>', '<li class="meta"><strong>Technologies Used:</strong>'
   | replace: '<li><strong>Repository:</strong>', '<li class="meta"><strong>Repository:</strong>'
-  | replace: '<li><strong>Github Repo:</strong>', '<li class="meta"><strong>Github Repo:</strong>' -%}
-{%- assign sections = body | split: '<h2' -%}
+  | replace: '<li><strong>Github Repo:</strong>', '<li class="meta"><strong>Github Repo:</strong>'
+  | replace: '<li><strong>Beschreibung:</strong> ', '<li>'
+  | replace: '<li><strong>Ziele:</strong>', '<li class="meta"><strong>Ziele:</strong>'
+  | replace: '<li><strong>Eingesetzte Technologien:</strong>', '<li class="meta"><strong>Eingesetzte Technologien:</strong>'
+  | replace: '<li><strong>GitHub-Repo:</strong>', '<li class="meta"><strong>GitHub-Repo:</strong>' -%}
+{%- assign langs = body | split: '<!--pf-lang-split-->' -%}
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Protofox – Christoph's hardware, embedded and software projects</title>
+  <script src="assets/lang.js"></script>
+  <title data-de="Protofox – Christophs Hardware-, Embedded- und Software-Projekte">Protofox – Christoph's hardware, embedded and software projects</title>
   <meta name="description" content="Christoph's portfolio: battery packs, a restored lathe, hacked electronics and small software projects, each with goals, tools and photos.">
   <link rel="canonical" href="https://protofox.at/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Protofox">
   <meta property="og:locale" content="en_GB">
+  <meta property="og:locale:alternate" content="de_AT">
   <meta property="og:title" content="Protofox">
   <meta property="og:description" content="Christoph's portfolio: battery packs, a restored lathe, hacked electronics and small software projects, each with goals, tools and photos.">
   <meta property="og:url" content="https://protofox.at/">
@@ -42,15 +52,25 @@
 <body>
 <header>
   <div class="panel">
-    <div class="panel-top"><button type="button" class="pf-menu-btn" aria-label="Menu" hidden><span></span><span></span><span></span></button></div>
+    <div class="panel-top"><button type="button" class="pf-menu-btn" aria-label="Menu" data-de-aria-label="Menü" hidden><span></span><span></span><span></span></button></div>
     <h1 class="wordmark"><img src="assets/protofox-lockup.svg" width="1217" height="246" alt="protofox"></h1>
   </div>
   <div class="hero wrap">
-    <div class="intro">{{ sections[0] }}</div>
-    <div class="me"><img src="assets/hero.jpg" width="1400" height="1050" alt="Christoph taking a selfie in his workshop, with the oak workbench behind him."></div>
+    <div class="intro">
+    {%- for html in langs -%}
+      {%- if forloop.first %}{% assign l = 'en' %}{% else %}{% assign l = 'de' %}{% endif -%}
+      {%- assign sections = html | split: '<h2' %}
+      <div data-l="{{ l }}">{{ sections[0] }}</div>
+    {%- endfor %}
+    </div>
+    <div class="me"><img src="assets/hero.jpg" width="1400" height="1050" alt="Christoph taking a selfie in his workshop, with the oak workbench behind him." data-de-alt="Christoph macht ein Selfie in seiner Werkstatt, hinter ihm die Werkbank aus Eiche."></div>
   </div>
 </header>
 <main>
+{%- for html in langs -%}
+  {%- if forloop.first %}{% assign l = 'en' %}{% assign contact = 'contact' %}{% else %}{% assign l = 'de' %}{% assign contact = 'kontakt' %}{% endif -%}
+  {%- assign sections = html | split: '<h2' %}
+  <div data-l="{{ l }}">
 {%- for part in sections offset: 1 -%}
   {%- assign chunks = part | split: '<h3' -%}
   {%- if chunks.size > 1 %}
@@ -65,16 +85,19 @@
     {%- endfor %}
   </section>
   {%- else -%}
-  {%- if part contains 'magic' %}
+  {%- if part contains 'magic' or part contains 'Magie' %}
   <section class="bare places wrap"><h2{{ part }}</section>
   {%- else %}
-  <section class="bare wrap" id="contact"><h2{{ part }}</section>
+  <section class="bare wrap" id="{{ contact }}"><h2{{ part }}</section>
   {%- endif -%}
   {%- endif -%}
 {%- endfor %}
+  </div>
+{%- endfor %}
 </main>
 <footer class="foot">
-  <p>Made in Linz. The green is RAL 6011 Reseda, same as my bench drill and vices. The orange is off the Emco Compact 5.</p>
+  <p data-l="en">Made in Linz. The green is RAL 6011 Reseda, same as my bench drill and vices. The orange is off the Emco Compact 5.</p>
+  <p data-l="de">Gemacht in Linz. Das Grün ist RAL 6011 Resedagrün, wie meine Ständerbohrmaschine und die Schraubstöcke. Das Orange stammt von der Emco Compact 5.</p>
 </footer>
 <script src="assets/menu.js" defer></script>
 </body>

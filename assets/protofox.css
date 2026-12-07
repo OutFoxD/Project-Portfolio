@@ -33,6 +33,9 @@
   --pf-link: #b5d199; --pf-visited: #d3b0d6; color-scheme: dark;
 }
 
+/* one language at a time (assets/lang.js sets data-lang on <html>) */
+:root[data-lang="de"] [data-l="en"], :root:not([data-lang="de"]) [data-l="de"] { display: none !important; }
+
 /* the strip */
 .pf-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.25rem;
@@ -75,8 +78,15 @@
 .pf-menu.open .pf-menu-panel { transform: none; }
 .pf-menu.dragging .pf-menu-panel, .pf-menu.dragging .pf-menu-backdrop { transition: none; }
 .pf-menu-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 44px; }
-.pf-menu-hint { font-size: .9rem; opacity: 0; }
-@media (pointer: coarse) { .pf-menu-hint { opacity: .85; } }
+.pf-lang { display: inline-flex; border: 2px solid var(--pf-on-paint); border-radius: 999px; padding: 2px; }
+.pf-lang button {
+  min-width: 52px; height: 38px; padding: 0 .8rem; border: 0; border-radius: 999px; cursor: pointer;
+  background: none; color: var(--pf-on-paint); font: 700 1rem/1 var(--pf-sans); font-stretch: 112%; letter-spacing: .02em;
+}
+.pf-lang button[aria-pressed="true"] { background: var(--pf-on-paint); color: var(--pf-paint); }
+.pf-lang button:focus-visible { outline: 3px solid var(--pf-orange); outline-offset: 2px; }
+.pf-menu-hint { display: none; margin: auto 0 0; font: italic .95rem/1.4 var(--pf-serif); opacity: .9; }
+@media (pointer: coarse) { .pf-menu-hint { display: block; } }
 .pf-menu-close {
   margin-left: auto; width: 44px; height: 44px; padding: 0; position: relative;
   background: none; border: 0; border-radius: 6px; color: inherit; cursor: pointer;

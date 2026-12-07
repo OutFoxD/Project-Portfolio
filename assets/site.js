@@ -1,14 +1,21 @@
 // Small helpers for the log pages. Everything still works without this file.
 (function () {
-  // "Update: March 09, 2026" -> "9 Mar 2026". The HTML stays as the now-post app writes it.
-  document.querySelectorAll('.log > .date').forEach(function (el) {
-    var raw = el.textContent.trim();
-    var m = raw.match(/^Update:\s*(.+)$/i);
-    if (!m) return;
-    var iso = /^\d{4}-\d{2}-\d{2}$/.test(m[1]);
-    var d = new Date(iso ? m[1] + 'T12:00:00' : m[1]);
-    el.textContent = isNaN(d) ? m[1] : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-  });
+  // "Update: March 09, 2026" -> "9 Mar 2026" or "9. März 2026", following the EN/DE switch.
+  // The HTML stays as the now-post app writes it.
+  var dates = document.querySelectorAll('.log > .date');
+  function showDates() {
+    var loc = window.pfLang ? window.pfLang.locale() : 'en-GB';
+    dates.forEach(function (el) {
+      if (!el.hasAttribute('data-raw')) el.setAttribute('data-raw', el.textContent.trim());
+      var m = el.getAttribute('data-raw').match(/^Update:\s*(.+)$/i);
+      if (!m) return;
+      var iso = /^\d{4}-\d{2}-\d{2}$/.test(m[1]);
+      var d = new Date(iso ? m[1] + 'T12:00:00' : m[1]);
+      el.textContent = isNaN(d) ? m[1] : d.toLocaleDateString(loc, { day: 'numeric', month: 'short', year: 'numeric' });
+    });
+  }
+  showDates();
+  if (window.pfLang) window.pfLang.on(showDates);
 
   // Tap a photo to see it full size. Esc or another tap closes it.
   var imgs = document.querySelectorAll('.log img');

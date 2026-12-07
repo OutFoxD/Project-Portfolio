@@ -1,19 +1,21 @@
-// The three-bar menu on every page. To add a page, add a line to PAGES.
+// The three-bar menu on every page, with the EN/DE switch at the top.
+// To add a page, add a line to PAGES: path, English title and line, German title and line.
 // Closes with the X, Esc, a tap outside, a tap on a link, or a swipe to the right.
 (function () {
   var PAGES = [
-    ['', 'Home', 'Projects and how to reach me'],
-    ['now/', 'Now', "What I'm up to at the moment"],
-    ['bench/', 'Bench', "What's on the workbench"],
-    ['brompton/', 'Brompton build', 'Parts list with cost and weight'],
-    ['skitour/', 'Skitour', 'New snow, snow line and wind on a topo map'],
-    ['bamlan/', 'BamLan', 'Web demo of my 3D printer app'],
-    ['community/', 'Community ideas', 'Hackathon and maker meetup links'],
+    ['', 'Home', 'Projects and how to reach me', 'Start', 'Projekte und wie du mich erreichst'],
+    ['now/', 'Now', "What I'm up to at the moment", 'Jetzt', 'Was ich gerade mache'],
+    ['bench/', 'Bench', "What's on the workbench", 'Werkbank', 'Was gerade auf der Werkbank liegt'],
+    ['brompton/', 'Brompton build', 'Parts list with cost and weight', 'Brompton-Aufbau', 'Teileliste mit Preis und Gewicht'],
+    ['skitour/', 'Skitour', 'New snow, snow line and wind on a topo map', 'Skitour', 'Neuschnee, Schneefallgrenze und Wind auf der Topo-Karte'],
+    ['bamlan/', 'BamLan', 'Web demo of my 3D printer app', 'BamLan', 'Web-Demo meiner 3D-Drucker-App'],
+    ['community/', 'Community ideas', 'Hackathon and maker meetup links', 'Community-Ideen', 'Links zu Hackathon und Maker-Treffen'],
   ];
   var ELSEWHERE = [
-    ['https://shroomzn.app/', 'shroomzn.app', 'Mushroom weather for AT, DE, CH and CZ'],
-    ['#contact', 'Contact', 'Email, GitHub and Printables'],
+    ['https://shroomzn.app/', 'shroomzn.app', 'Mushroom weather for AT, DE, CH and CZ', 'shroomzn.app', 'Pilzwetter für AT, DE, CH und CZ'],
+    ['#contact', 'Contact', 'Email, GitHub and Printables', 'Kontakt', 'E-Mail, GitHub und Printables'],
   ];
+  var LANG = window.pfLang;
 
   var btn = document.querySelector('.pf-menu-btn');
   var me = document.currentScript;
@@ -21,15 +23,17 @@
   var root = new URL('../', me.src);
   var here = location.pathname.replace(/index\.html$/, '');
 
-  function item(href, title, desc, external) {
+  function both(en, de) {
+    return '<span data-l="en">' + esc(en) + '</span><span data-l="de">' + esc(de) + '</span>';
+  }
+  function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function item(href, title, desc, external, titleDe, descDe) {
     var a = document.createElement('a');
     a.href = href;
     if (external) a.rel = 'noopener';
     var url = new URL(href, location.href);
     if (!external && url.pathname.replace(/index\.html$/, '') === here && !url.hash) a.setAttribute('aria-current', 'page');
-    a.innerHTML = '<span class="t"></span><span class="d"></span>';
-    a.firstChild.textContent = title;
-    a.lastChild.textContent = desc;
+    a.innerHTML = '<span class="t">' + both(title, titleDe) + '</span><span class="d">' + both(desc, descDe) + '</span>';
     var li = document.createElement('li');
     li.appendChild(a);
     return li;
@@ -47,21 +51,46 @@
   wrap.hidden = true;
   wrap.innerHTML =
     '<div class="pf-menu-backdrop"></div>' +
-    '<nav class="pf-menu-panel" role="dialog" aria-modal="true" aria-label="Menu">' +
-    '<div class="pf-menu-head"><span class="pf-menu-hint">Swipe right to close</span>' +
-    '<button type="button" class="pf-menu-close" aria-label="Close menu"><span></span><span></span></button></div>' +
+    '<nav class="pf-menu-panel" role="dialog" aria-modal="true" aria-label="Menu" data-de-aria-label="Menü">' +
+    '<div class="pf-menu-head">' +
+    (LANG ? '<div class="pf-lang" role="group" aria-label="Language" data-de-aria-label="Sprache">' +
+      '<button type="button" data-v="en" lang="en" aria-label="English">EN</button>' +
+      '<button type="button" data-v="de" lang="de" aria-label="Deutsch">DE</button></div>' : '') +
+    '<button type="button" class="pf-menu-close" aria-label="Close menu" data-de-aria-label="Menü schließen"><span></span><span></span></button></div>' +
     '</nav>';
   var panel = wrap.querySelector('.pf-menu-panel');
   var backdrop = wrap.querySelector('.pf-menu-backdrop');
   var closeBtn = wrap.querySelector('.pf-menu-close');
   panel.appendChild(list(PAGES, 'pf-menu-pages', function (r) {
-    return item(new URL(r[0], root).href, r[1], r[2], false);
+    return item(new URL(r[0], root).href, r[1], r[2], false, r[3], r[4]);
   }));
   panel.appendChild(list(ELSEWHERE, 'pf-menu-else', function (r) {
     var ext = /^https?:/.test(r[0]);
-    return item(ext ? r[0] : new URL(r[0], root).href, r[1], r[2], ext);
+    return item(ext ? r[0] : new URL(r[0], root).href, r[1], r[2], ext, r[3], r[4]);
   }));
+  var hint = document.createElement('p');
+  hint.className = 'pf-menu-hint';
+  hint.innerHTML = both('Swipe right to close', 'Zum Schließen nach rechts wischen');
+  panel.appendChild(hint);
   document.body.appendChild(wrap);
+
+  // EN/DE switch. The contact section has its own anchor in each language.
+  var contact = panel.querySelector('a[href$="#contact"]');
+  function syncLang() {
+    var l = LANG ? LANG.get() : 'en';
+    Array.prototype.forEach.call(panel.querySelectorAll('.pf-lang button'), function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-v') === l ? 'true' : 'false');
+    });
+    if (contact) contact.href = new URL(l === 'de' ? '#kontakt' : '#contact', root).href;
+  }
+  if (LANG) {
+    Array.prototype.forEach.call(panel.querySelectorAll('.pf-lang button'), function (b) {
+      b.addEventListener('click', function () { LANG.set(b.getAttribute('data-v')); });
+    });
+    LANG.on(syncLang);
+    LANG.refresh();
+  }
+  syncLang();
   btn.hidden = false;
   btn.setAttribute('aria-controls', 'pf-menu');
   btn.setAttribute('aria-expanded', 'false');

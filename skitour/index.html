@@ -3,13 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="../assets/lang.js"></script>
 <meta name="theme-color" content="#1b2216">
-<title>Skitour – Neuschnee, Schneefallgrenze &amp; Wind</title>
+<title data-de="Skitour – Neuschnee, Schneefallgrenze &amp; Wind">Skitour – New snow, snow line &amp; wind</title>
 <meta name="description" content="Neuschnee, Schneefallgrenze und Windverfrachtung auf einer Topo-Karte mit Hangneigung und Exposition – für die Skitourenplanung in den Ostalpen.">
 <link rel="canonical" href="https://protofox.at/skitour/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Protofox">
 <meta property="og:locale" content="de_AT">
+<meta property="og:locale:alternate" content="en_GB">
 <meta property="og:title" content="Skitour – Neuschnee, Schneefallgrenze &amp; Wind">
 <meta property="og:description" content="Neuschnee, Schneefallgrenze und Windverfrachtung auf einer Topo-Karte mit Hangneigung und Exposition – für die Skitourenplanung in den Ostalpen.">
 <meta property="og:url" content="https://protofox.at/skitour/">
@@ -151,43 +153,43 @@
 </style>
 </head>
 <body>
-<div id="map" aria-label="Karte"></div>
+<div id="map" aria-label="Map" data-de-aria-label="Karte"></div>
 
 <header class="topbar" id="topbar">
-  <button type="button" class="pf-menu-btn" aria-label="Menu" hidden><span></span><span></span><span></span></button>
-  <div class="brand"><a class="home" href="../"><img src="../assets/fox.svg" alt="" width="18" height="18">protofox</a><b>Skitour</b><span>Neuschnee, Schneefallgrenze, Wind, Gelände</span></div>
-  <div class="chips" id="wins" role="group" aria-label="Zeitraum"></div>
-  <div class="when" id="when">Lade Wetterdaten…</div>
+  <button type="button" class="pf-menu-btn" aria-label="Menu" data-de-aria-label="Menü" hidden><span></span><span></span><span></span></button>
+  <div class="brand"><a class="home" href="../"><img src="../assets/fox.svg" alt="" width="18" height="18">protofox</a><b>Skitour</b><span><span data-l="en">New snow, snow line, wind, terrain</span><span data-l="de">Neuschnee, Schneefallgrenze, Wind, Gelände</span></span></div>
+  <div class="chips" id="wins" role="group" aria-label="Time window" data-de-aria-label="Zeitraum"></div>
+  <div class="when" id="when"><span data-l="en">Loading weather data…</span><span data-l="de">Lade Wetterdaten…</span></div>
 </header>
 
-<aside class="sheet" id="sheet" aria-label="Ebenen und Einstellungen">
-  <button class="grip" id="grip" aria-label="Einstellungen ein- oder ausklappen" aria-expanded="false"><span></span></button>
+<aside class="sheet" id="sheet" aria-label="Layers and settings" data-de-aria-label="Ebenen und Einstellungen">
+  <button class="grip" id="grip" aria-label="Show or hide settings" data-de-aria-label="Einstellungen ein- oder ausklappen" aria-expanded="false"><span></span></button>
   <section>
-    <div class="seg" id="wx" role="group" aria-label="Wetter-Ebene">
-      <button data-v="snow">Neuschnee</button>
-      <button data-v="sl">Schneefallgrenze</button>
+    <div class="seg" id="wx" role="group" aria-label="Weather layer" data-de-aria-label="Wetter-Ebene">
+      <button data-v="snow"><span data-l="en">New snow</span><span data-l="de">Neuschnee</span></button>
+      <button data-v="sl"><span data-l="en">Snow line</span><span data-l="de">Schneefallgrenze</span></button>
       <button data-v="wind">Wind</button>
-      <button data-v="depth">Schneehöhe</button>
-      <button data-v="off">aus</button>
+      <button data-v="depth"><span data-l="en">Snow depth</span><span data-l="de">Schneehöhe</span></button>
+      <button data-v="off"><span data-l="en">off</span><span data-l="de">aus</span></button>
     </div>
     <div class="legend" id="wx-legend"></div>
   </section>
 
   <div class="more">
     <section>
-      <h3>Gelände</h3>
-      <div class="seg" id="terr" role="group" aria-label="Gelände-Ebene">
-        <button data-v="off">aus</button>
-        <button data-v="slope">Neigung</button>
-        <button data-v="aspect">Exposition</button>
-        <button data-v="danger">Gefahrenstellen</button>
-        <button data-v="lee">Triebschnee</button>
+      <h3><span data-l="en">Terrain</span><span data-l="de">Gelände</span></h3>
+      <div class="seg" id="terr" role="group" aria-label="Terrain layer" data-de-aria-label="Gelände-Ebene">
+        <button data-v="off"><span data-l="en">off</span><span data-l="de">aus</span></button>
+        <button data-v="slope"><span data-l="en">Slope</span><span data-l="de">Neigung</span></button>
+        <button data-v="aspect"><span data-l="en">Aspect</span><span data-l="de">Exposition</span></button>
+        <button data-v="danger"><span data-l="en">Danger spots</span><span data-l="de">Gefahrenstellen</span></button>
+        <button data-v="lee"><span data-l="en">Wind slab</span><span data-l="de">Triebschnee</span></button>
       </div>
       <div class="dcfg" id="dcfg">
-        <div class="rose" id="rose" role="group" aria-label="Expositionen"></div>
+        <div class="rose" id="rose" role="group" aria-label="Aspects" data-de-aria-label="Expositionen"></div>
         <div class="dsliders">
-          <div class="row"><span>ab</span><input type="range" id="minElev" min="0" max="3600" step="100"><span class="val" id="minElevV"></span></div>
-          <div class="row"><span>Neigung</span><select id="minSlope"><option value="30">ab 30°</option><option value="35">ab 35°</option><option value="40">ab 40°</option></select></div>
+          <div class="row"><span><span data-l="en">from</span><span data-l="de">ab</span></span><input type="range" id="minElev" min="0" max="3600" step="100"><span class="val" id="minElevV"></span></div>
+          <div class="row"><span><span data-l="en">Slope</span><span data-l="de">Neigung</span></span><select id="minSlope"><option value="30" data-de="ab 30°">from 30°</option><option value="35" data-de="ab 35°">from 35°</option><option value="40" data-de="ab 40°">from 40°</option></select></div>
         </div>
       </div>
       <div class="legend" id="terr-legend"></div>
@@ -195,38 +197,38 @@
     </section>
 
     <section>
-      <h3>Anzeige</h3>
-      <div class="row"><label><input type="checkbox" id="arrows"> Windpfeile (Verfrachtungsrichtung)</label></div>
-      <div class="row"><span>Wetter</span><input type="range" id="wxOp" min="0.2" max="1" step="0.05" aria-label="Deckkraft Wetter"><span class="val" id="wxOpV"></span></div>
-      <div class="row"><span>Gelände</span><input type="range" id="terrOp" min="0.2" max="1" step="0.05" aria-label="Deckkraft Gelände"><span class="val" id="terrOpV"></span></div>
-      <div class="row"><select id="base" aria-label="Basiskarte"></select></div>
-      <div class="row"><label><input type="checkbox" id="pale"> Karte blasser (Ebenen besser lesbar)</label></div>
+      <h3><span data-l="en">Display</span><span data-l="de">Anzeige</span></h3>
+      <div class="row"><label><input type="checkbox" id="arrows"> <span data-l="en">Wind arrows (drift direction)</span><span data-l="de">Windpfeile (Verfrachtungsrichtung)</span></label></div>
+      <div class="row"><span><span data-l="en">Weather</span><span data-l="de">Wetter</span></span><input type="range" id="wxOp" min="0.2" max="1" step="0.05" aria-label="Weather opacity" data-de-aria-label="Deckkraft Wetter"><span class="val" id="wxOpV"></span></div>
+      <div class="row"><span><span data-l="en">Terrain</span><span data-l="de">Gelände</span></span><input type="range" id="terrOp" min="0.2" max="1" step="0.05" aria-label="Terrain opacity" data-de-aria-label="Deckkraft Gelände"><span class="val" id="terrOpV"></span></div>
+      <div class="row"><select id="base" aria-label="Base map" data-de-aria-label="Basiskarte"></select></div>
+      <div class="row"><label><input type="checkbox" id="pale"> <span data-l="en">Paler map (layers easier to read)</span><span data-l="de">Karte blasser (Ebenen besser lesbar)</span></label></div>
     </section>
 
     <section>
       <h3>Tour</h3>
       <div class="btns">
-        <button class="btn" id="gpx-btn">GPX laden</button>
-        <a class="btn" href="https://lawinen-warnung.eu/" target="_blank" rel="noopener">Lawinenlage AT ↗</a>
+        <button class="btn" id="gpx-btn"><span data-l="en">Load GPX</span><span data-l="de">GPX laden</span></button>
+        <a class="btn" href="https://lawinen-warnung.eu/" target="_blank" rel="noopener"><span data-l="en">Avalanche report AT ↗</span><span data-l="de">Lawinenlage AT ↗</span></a>
         <a class="btn" href="https://avalanche.report/" target="_blank" rel="noopener">Euregio ↗</a>
       </div>
       <div class="track" id="track">
         <div class="stats" id="track-stats"></div>
         <div class="legend" id="track-legend"></div>
-        <div class="btns" style="margin-top:8px"><button class="btn" id="track-zoom">Zur Spur</button><button class="btn" id="track-del">Entfernen</button></div>
+        <div class="btns" style="margin-top:8px"><button class="btn" id="track-zoom"><span data-l="en">Zoom to track</span><span data-l="de">Zur Spur</span></button><button class="btn" id="track-del"><span data-l="en">Remove</span><span data-l="de">Entfernen</span></button></div>
       </div>
-      <p class="hint">Tippe auf die Karte für Höhe, Neigung, Exposition und alle Zeiträume an diesem Punkt.</p>
+      <p class="hint"><span data-l="en">Tap the map for elevation, slope, aspect and every time window at that spot.</span><span data-l="de">Tippe auf die Karte für Höhe, Neigung, Exposition und alle Zeiträume an diesem Punkt.</span></p>
     </section>
 
     <section class="about">
-      <h3>Daten</h3>
+      <h3><span data-l="en">Data</span><span data-l="de">Daten</span></h3>
       <div id="status"></div>
-      <p><b>Neuschnee</b>: vergangene Stunden aus der INCA-Analyse (Niederschlag aus Radar und Stationen, Schnee-/Regenanteil über die Feuchttemperatur), Prognose aus dem 1-km-Modell (C-LAEF). Umrechnung Wasserwert → cm über eine temperaturabhängige Neuschneedichte (ca. 70–150 kg/m³), ohne Setzung.</p>
-      <p><b>Schneefallgrenze</b>: niederschlagsgewichtetes Mittel im Zeitraum, nur wo mindestens 0,5 mm fielen. Ab Zoom 11 mit Geländehöhe: weiß = fällt als Schnee, Linie = Schneefallgrenze.</p>
-      <p><b>Wind</b>: höchstes Stundenmittel in 10 m über Grund (1 km Raster, Kämme sind geglättet). Pfeile zeigen, wohin der Schnee verfrachtet wird. <b>Triebschnee</b>: Hänge ≥ 30°, die im Lee dieser Richtung liegen (±67,5°), ab 20 km/h; blass, wo in den letzten 72 h und im Zeitraum kaum Neuschnee fiel.</p>
-      <p><b>Gelände</b>: berechnet aus AWS Terrain Tiles (Österreich: 10-m-Geländemodell von data.gv.at, sonst SRTM ~30 m – dort eher zu flach). Gefahrenstellen: Neigung, Exposition und Höhe wie im Lawinenlagebericht einstellen.</p>
-      <p>Quellen: <a href="https://data.hub.geosphere.at/" target="_blank" rel="noopener">GeoSphere Austria Data Hub</a> (CC BY 4.0: INCA, C-LAEF 1 km, SNOWGRID), Karten: OpenTopoMap, basemap.at, swisstopo, Esri.</p>
-      <p><b>Kein Ersatz für den Lawinenlagebericht.</b> Modelldaten können lokal deutlich daneben liegen.</p>
+      <p><span data-l="en"><b>New snow</b>: past hours from the INCA analysis (precipitation from radar and stations, snow/rain split by wet-bulb temperature), forecast from the 1 km model (C-LAEF). Water equivalent → cm through a temperature-dependent new-snow density (about 70–150 kg/m³), without settling.</span><span data-l="de"><b>Neuschnee</b>: vergangene Stunden aus der INCA-Analyse (Niederschlag aus Radar und Stationen, Schnee-/Regenanteil über die Feuchttemperatur), Prognose aus dem 1-km-Modell (C-LAEF). Umrechnung Wasserwert → cm über eine temperaturabhängige Neuschneedichte (ca. 70–150 kg/m³), ohne Setzung.</span></p>
+      <p><span data-l="en"><b>Snow line</b>: precipitation-weighted mean over the time window, only where at least 0.5 mm fell. From zoom 11 with terrain height: white = falls as snow, line = snow line.</span><span data-l="de"><b>Schneefallgrenze</b>: niederschlagsgewichtetes Mittel im Zeitraum, nur wo mindestens 0,5 mm fielen. Ab Zoom 11 mit Geländehöhe: weiß = fällt als Schnee, Linie = Schneefallgrenze.</span></p>
+      <p><span data-l="en"><b>Wind</b>: highest hourly mean 10 m above ground (1 km grid, ridges are smoothed). Arrows show where the snow is blown to. <b>Wind slab</b>: slopes ≥ 30° in the lee of that direction (±67.5°), from 20 km/h; pale where little new snow fell in the last 72 h and in the time window.</span><span data-l="de"><b>Wind</b>: höchstes Stundenmittel in 10 m über Grund (1 km Raster, Kämme sind geglättet). Pfeile zeigen, wohin der Schnee verfrachtet wird. <b>Triebschnee</b>: Hänge ≥ 30°, die im Lee dieser Richtung liegen (±67,5°), ab 20 km/h; blass, wo in den letzten 72 h und im Zeitraum kaum Neuschnee fiel.</span></p>
+      <p><span data-l="en"><b>Terrain</b>: computed from AWS Terrain Tiles (Austria: 10 m terrain model from data.gv.at, elsewhere SRTM ~30 m, which tends to come out too flat). Danger spots: set slope, aspect and elevation as in the avalanche report.</span><span data-l="de"><b>Gelände</b>: berechnet aus AWS Terrain Tiles (Österreich: 10-m-Geländemodell von data.gv.at, sonst SRTM ~30 m – dort eher zu flach). Gefahrenstellen: Neigung, Exposition und Höhe wie im Lawinenlagebericht einstellen.</span></p>
+      <p><span data-l="en">Sources: <a href="https://data.hub.geosphere.at/" target="_blank" rel="noopener">GeoSphere Austria Data Hub</a> (CC BY 4.0: INCA, C-LAEF 1 km, SNOWGRID), maps: OpenTopoMap, basemap.at, swisstopo, Esri.</span><span data-l="de">Quellen: <a href="https://data.hub.geosphere.at/" target="_blank" rel="noopener">GeoSphere Austria Data Hub</a> (CC BY 4.0: INCA, C-LAEF 1 km, SNOWGRID), Karten: OpenTopoMap, basemap.at, swisstopo, Esri.</span></p>
+      <p><span data-l="en"><b>No substitute for the avalanche report.</b> Model data can be well off locally.</span><span data-l="de"><b>Kein Ersatz für den Lawinenlagebericht.</b> Modelldaten können lokal deutlich daneben liegen.</span></p>
     </section>
   </div>
 </aside>
@@ -242,7 +244,11 @@
 const DATA = "data/";
 const DEM_URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 const TZ = "Europe/Vienna";
-const DIRS = ["N", "NO", "O", "SO", "S", "SW", "W", "NW"];
+// German or English, from the site's EN/DE switch (assets/lang.js); German if that script is missing
+const isDe = () => !window.pfLang || window.pfLang.get() === "de";
+const tr = (en, de) => isDe() ? de : en;
+const LOC = () => isDe() ? "de-AT" : "en-GB";
+const dirs = () => isDe() ? ["N", "NO", "O", "SO", "S", "SW", "W", "NW"] : ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const $ = s => document.querySelector(s);
 
 const store = {
@@ -284,7 +290,7 @@ function cls(table, v) {
   return null;
 }
 const hex = c => "#" + [c[1], c[2], c[3]].map(x => x.toString(16).padStart(2, "0")).join("");
-const fmtN = v => Math.round(v).toLocaleString("de-AT");
+const fmtN = v => Math.round(v).toLocaleString(LOC());
 
 // ------------------------------------------------------- web mercator ----
 const x01 = lon => (lon + 180) / 360;
@@ -659,7 +665,7 @@ async function paintArrows(tile, c) {
 const GEO = '<a href="https://data.hub.geosphere.at/">GeoSphere Austria</a> (CC BY 4.0)';
 const wxLayer = new CanvasLayer({ pane: "wx", paint: paintWx, maxNativeZoom: 14, maxZoom: 18, opacity: S.wxOp, attribution: GEO, updateWhenZooming: false });
 const terrLayer = new CanvasLayer({ pane: "terrain", paint: paintTerrain, minZoom: 11, maxNativeZoom: 14, maxZoom: 18, opacity: S.terrOp,
-  updateWhenZooming: false, attribution: 'Gelände: <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a>' });
+  updateWhenZooming: false, attribution: tr("Terrain", "Gelände") + ': <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a>' });
 const arrowLayer = new CanvasLayer({ pane: "arrows", paint: paintArrows, maxNativeZoom: 18, maxZoom: 18, updateWhenZooming: false });
 
 // ------------------------------------------------------------------ UI ----
@@ -667,8 +673,8 @@ function toast(msg, ms = 2600) {
   const t = $("#toast"); t.textContent = msg; t.classList.add("on");
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), ms);
 }
-const fmtTime = iso => new Intl.DateTimeFormat("de-AT", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)).replace(",", "");
-const fmtDay = iso => new Intl.DateTimeFormat("de-AT", { timeZone: TZ, day: "2-digit", month: "2-digit" }).format(new Date(iso));
+const fmtTime = iso => new Intl.DateTimeFormat(LOC(), { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)).replace(",", "");
+const fmtDay = iso => new Intl.DateTimeFormat(LOC(), { timeZone: TZ, day: "2-digit", month: "2-digit" }).format(new Date(iso));
 const winLabel = w => (w.kind === "past" ? "−" : "+") + w.hours + " h";
 const curWin = () => META && META.windows.find(w => w.id === S.win);
 
@@ -679,12 +685,12 @@ function renderChips() {
   if (!curWin()) S.win = META.windows[0].id;
   let lastKind = null;
   for (const w of META.windows) {
-    if (lastKind === "past" && w.kind === "forecast") { const s = document.createElement("span"); s.className = "sep"; s.title = "jetzt"; box.appendChild(s); }
+    if (lastKind === "past" && w.kind === "forecast") { const s = document.createElement("span"); s.className = "sep"; s.title = tr("now", "jetzt"); box.appendChild(s); }
     lastKind = w.kind;
     const b = document.createElement("button");
     b.className = "chip" + (w.kind === "forecast" ? " fc" : "");
     b.textContent = winLabel(w) + (w.stale ? " ⚠" : "");
-    b.title = (w.kind === "past" ? "Vergangene " : "Nächste ") + w.hours + " Stunden";
+    b.title = isDe() ? (w.kind === "past" ? "Vergangene " : "Nächste ") + w.hours + " Stunden" : (w.kind === "past" ? "Past " : "Next ") + w.hours + " hours";
     b.setAttribute("aria-pressed", w.id === S.win);
     b.onclick = () => setWin(w.id);
     box.appendChild(b);
@@ -694,15 +700,19 @@ function renderChips() {
 
 function renderWhen() {
   const w = curWin(), el = $("#when");
+  if (loadFailed) { el.textContent = tr("Weather data not available yet; terrain still works.", "Wetterdaten noch nicht verfügbar – Gelände funktioniert trotzdem."); return; }
   if (!w) return;
-  const what = { snow: "Neuschnee", sl: "Schneefallgrenze", wind: "Wind", depth: "Schneehöhe", off: "Zeitraum" }[S.wx];
+  const what = isDe() ? { snow: "Neuschnee", sl: "Schneefallgrenze", wind: "Wind", depth: "Schneehöhe", off: "Zeitraum" }[S.wx]
+    : { snow: "New snow", sl: "Snow line", wind: "Wind", depth: "Snow depth", off: "Time window" }[S.wx];
+  const stale = ' <span class="stale">· ' + tr("out of date", "veraltet") + "</span>";
   if (S.wx === "depth" && META.snowdepth) {
-    el.innerHTML = `<b>Schneehöhe</b> am ${fmtDay(META.snowdepth.day + "T12:00Z")} (SNOWGRID, nur Österreich)` + (META.snowdepth.stale ? ' <span class="stale">· veraltet</span>' : "");
+    const day = fmtDay(META.snowdepth.day + "T12:00Z");
+    el.innerHTML = tr(`<b>Snow depth</b> on ${day} (SNOWGRID, Austria only)`, `<b>Schneehöhe</b> am ${day} (SNOWGRID, nur Österreich)`) + (META.snowdepth.stale ? stale : "");
     return;
   }
-  const src = w.kind === "past" ? "Analyse INCA" : "Prognose C-LAEF, Lauf " + fmtTime(w.ref);
-  const partial = w.hours_ok < w.hours ? ` <span class="stale">· nur ${w.hours_ok} h</span>` : "";
-  el.innerHTML = `<b>${what}</b> ${fmtTime(w.start)} → ${fmtTime(w.end)} · ${src}${partial}` + (w.stale ? ' <span class="stale">· veraltet</span>' : "");
+  const src = w.kind === "past" ? tr("INCA analysis", "Analyse INCA") : tr("C-LAEF forecast, run ", "Prognose C-LAEF, Lauf ") + fmtTime(w.ref);
+  const partial = w.hours_ok < w.hours ? ` <span class="stale">· ${tr("only", "nur")} ${w.hours_ok} h</span>` : "";
+  el.innerHTML = `<b>${what}</b> ${fmtTime(w.start)} → ${fmtTime(w.end)} · ${src}${partial}` + (w.stale ? stale : "");
 }
 
 function setWin(id) {
@@ -732,22 +742,22 @@ const item = (rgb, label) => `<span class="it"><span class="sw" style="backgroun
 
 function renderLegends() {
   const lw = $("#wx-legend"), w = curWin(), st = w && w.stats;
-  if (S.wx === "snow") lw.innerHTML = legendBar(C_SNOW, v => v, "cm", "Neuschnee im Zeitraum" + (st && st.snow_max != null ? ` · max. ${fmtN(st.snow_max)} cm` : ""));
-  else if (S.wx === "sl") lw.innerHTML = legendBar(C_SL, v => (v / 1000).toLocaleString("de-AT"), "1000 m",
-    "Schneefallgrenze (wo ≥ 0,5 mm fielen)") + `<div class="cap">Ab Zoom 11 mit Geländehöhe: ${item([246, 250, 255], "fällt als Schnee")} ${item([120, 20, 130], "Grenze")} · blasse Farbe = Regen</div>`;
-  else if (S.wx === "wind") lw.innerHTML = legendBar(C_WIND, v => v, "km/h", "Höchstes Stundenmittel, 10 m") + `<div class="cap">20–40 mäßig · 40–60 stark · ab 60 stürmisch – Triebschnee ab ca. 20 km/h bei lockerem Schnee</div>`;
-  else if (S.wx === "depth") lw.innerHTML = legendBar(C_DEPTH, v => v, "cm", "Gesamtschneehöhe (Modell SNOWGRID, nur Österreich)");
+  if (S.wx === "snow") lw.innerHTML = legendBar(C_SNOW, v => v, "cm", tr("New snow in time window", "Neuschnee im Zeitraum") + (st && st.snow_max != null ? ` · max. ${fmtN(st.snow_max)} cm` : ""));
+  else if (S.wx === "sl") lw.innerHTML = legendBar(C_SL, v => (v / 1000).toLocaleString(LOC()), "1000 m",
+    tr("Snow line (where ≥ 0.5 mm fell)", "Schneefallgrenze (wo ≥ 0,5 mm fielen)")) + `<div class="cap">${tr("From zoom 11 with terrain height:", "Ab Zoom 11 mit Geländehöhe:")} ${item([246, 250, 255], tr("falls as snow", "fällt als Schnee"))} ${item([120, 20, 130], tr("line", "Grenze"))} · ${tr("pale colour = rain", "blasse Farbe = Regen")}</div>`;
+  else if (S.wx === "wind") lw.innerHTML = legendBar(C_WIND, v => v, "km/h", tr("Highest hourly mean, 10 m", "Höchstes Stundenmittel, 10 m")) + `<div class="cap">${tr("20–40 moderate · 40–60 strong · 60+ stormy; wind slab from about 20 km/h with loose snow", "20–40 mäßig · 40–60 stark · ab 60 stürmisch – Triebschnee ab ca. 20 km/h bei lockerem Schnee")}</div>`;
+  else if (S.wx === "depth") lw.innerHTML = legendBar(C_DEPTH, v => v, "cm", tr("Total snow depth (SNOWGRID model, Austria only)", "Gesamtschneehöhe (Modell SNOWGRID, nur Österreich)"));
   else lw.innerHTML = "";
 
   const lt = $("#terr-legend"), hint = $("#terr-hint");
   hint.className = "hint";
   if (S.terr === "slope" || S.terr === "danger") lt.innerHTML = [item([245, 228, 0], "30–35°"), item([243, 146, 0], "35–40°"), item([226, 0, 26], "40–45°"), item([139, 26, 143], "> 45°")].join("");
-  else if (S.terr === "aspect") lt.innerHTML = C_ASPECT.map((c, i) => item(c, DIRS[i])).join("") + '<span class="cap">ab 20° Neigung, kräftig ab 30°</span>';
-  else if (S.terr === "lee") lt.innerHTML = item(C_LEE[0].slice(1, 4), "20–40 km/h") + item(C_LEE[1].slice(1, 4), "40–60") + item(C_LEE[2].slice(1, 4), "> 60") + '<span class="cap">Lee-Hänge ≥ 30° zur Windrichtung des Zeitraums, blass = kaum Neuschnee</span>';
+  else if (S.terr === "aspect") lt.innerHTML = C_ASPECT.map((c, i) => item(c, dirs()[i])).join("") + '<span class="cap">' + tr("from 20° slope, strong from 30°", "ab 20° Neigung, kräftig ab 30°") + "</span>";
+  else if (S.terr === "lee") lt.innerHTML = item(C_LEE[0].slice(1, 4), "20–40 km/h") + item(C_LEE[1].slice(1, 4), "40–60") + item(C_LEE[2].slice(1, 4), "> 60") + '<span class="cap">' + tr("Lee slopes ≥ 30° to the time window's wind direction, pale = little new snow", "Lee-Hänge ≥ 30° zur Windrichtung des Zeitraums, blass = kaum Neuschnee") + "</span>";
   else lt.innerHTML = "";
-  if (S.terr !== "off" && map.getZoom() < 11) { hint.textContent = "Zum Anzeigen näher heranzoomen (ab Zoom 11)."; hint.className = "hint warn"; }
-  else if (S.terr === "danger") hint.textContent = "Expositionen und Höhe wie im Lawinenlagebericht wählen.";
-  else if (S.terr === "lee" && !META) hint.textContent = "Braucht die Winddaten – noch nicht geladen.";
+  if (S.terr !== "off" && map.getZoom() < 11) { hint.textContent = tr("Zoom in closer to show it (zoom 11 and up).", "Zum Anzeigen näher heranzoomen (ab Zoom 11)."); hint.className = "hint warn"; }
+  else if (S.terr === "danger") hint.textContent = tr("Pick aspects and elevation as in the avalanche report.", "Expositionen und Höhe wie im Lawinenlagebericht wählen.");
+  else if (S.terr === "lee" && !META) hint.textContent = tr("Needs the wind data, which hasn't loaded yet.", "Braucht die Winddaten – noch nicht geladen.");
   else hint.textContent = "";
   $("#dcfg").classList.toggle("on", S.terr === "danger");
 }
@@ -758,14 +768,14 @@ function buildRose() {
   rose.innerHTML = "";
   for (let i = 0; i < 8; i++) {
     const b = document.createElement("button");
-    b.textContent = DIRS[i];
+    b.textContent = dirs()[i];
     b.style.gridColumn = pos[i][0] + 1; b.style.gridRow = pos[i][1] + 1;
     b.setAttribute("aria-pressed", !!S.aspects[i]);
     b.onclick = () => { S.aspects[i] = !S.aspects[i]; save("aspects"); b.setAttribute("aria-pressed", S.aspects[i]); terrLayer.redraw(); };
     rose.appendChild(b);
   }
   const mid = document.createElement("button");
-  mid.className = "mid"; mid.textContent = "alle"; mid.style.gridColumn = 2; mid.style.gridRow = 2;
+  mid.className = "mid"; mid.textContent = tr("all", "alle"); mid.style.gridColumn = 2; mid.style.gridRow = 2;
   mid.onclick = () => { const all = !S.aspects.every(Boolean); S.aspects = S.aspects.map(() => all); save("aspects"); buildRose(); terrLayer.redraw(); };
   rose.appendChild(mid);
 }
@@ -774,7 +784,7 @@ function setTerr(v) {
   S.terr = v; save("terr");
   if (v === "off") map.removeLayer(terrLayer);
   else { if (!map.hasLayer(terrLayer)) terrLayer.addTo(map); else terrLayer.redraw(); }
-  if (v !== "off" && map.getZoom() < 11) toast("Gelände ab Zoom 11 – näher heranzoomen");
+  if (v !== "off" && map.getZoom() < 11) toast(tr("Terrain from zoom 11; zoom in closer", "Gelände ab Zoom 11 – näher heranzoomen"));
   renderLegends();
 }
 
@@ -805,7 +815,7 @@ function initUI() {
     r.onchange = () => save(key);
   }
   const bs = $("#base");
-  for (const [id, [name]] of Object.entries(BASES)) bs.add(new Option(name, id, false, id === S.base));
+  fillBases();
   bs.onchange = () => setBase(bs.value);
   const pl = $("#pale"); pl.checked = S.pale; document.body.classList.toggle("pale", S.pale);
   pl.onchange = () => { S.pale = pl.checked; save("pale"); document.body.classList.toggle("pale", S.pale); };
@@ -820,6 +830,13 @@ function initUI() {
   new ResizeObserver(syncInsets).observe($("#topbar"));
   window.addEventListener("resize", syncInsets);
   syncInsets();
+}
+
+const BASE_EN = { otm: "OpenTopoMap (contour lines)", relief: "basemap.at terrain grey", ortho: "Aerial photo", swiss: "swisstopo national map" };
+function fillBases() {
+  const bs = $("#base");
+  bs.textContent = "";
+  for (const [id, [name]] of Object.entries(BASES)) bs.add(new Option(isDe() ? name : (BASE_EN[id] || name), id, false, id === S.base));
 }
 
 function syncInsets() {
@@ -857,30 +874,30 @@ function popupHtml(ll, info) {
   if (t && t.elev === t.elev) {
     const sc = cls(C_SLOPE, t.slope);
     const tag = sc ? `<span class="tag" style="background:${hex(sc)};color:${t.slope >= 40 ? "#fff" : "#000"}">${Math.round(t.slope)}°</span>` : `${Math.round(t.slope)}°`;
-    h += `<div class="pp-head">${fmtN(t.elev)} m · ${tag} ${t.slope >= 5 ? DIRS[sector(t.aspect)] : "eben"}</div>`;
+    h += `<div class="pp-head">${fmtN(t.elev)} m · ${tag} ${t.slope >= 5 ? dirs()[sector(t.aspect)] : tr("flat", "eben")}</div>`;
   }
   h += `<div class="pp-sub">${ll.lat.toFixed(4)}, ${ll.lng.toFixed(4)}</div>`;
   if (info.rows.length) {
-    h += "<table><thead><tr><th></th><th>Neuschnee</th><th>SFG</th><th>Wind</th></tr></thead><tbody>";
+    h += "<table><thead><tr><th></th><th>" + tr("New snow", "Neuschnee") + "</th><th>" + tr("Snow line", "SFG") + "</th><th>Wind</th></tr></thead><tbody>";
     for (const r of info.rows) {
       const cur = r.w.id === S.win ? ' class="cur"' : "";
       const sn = r.snow === r.snow ? Math.round(r.snow) + " cm" : "–";
       const sl = r.sl === r.sl ? fmtN(Math.round(r.sl / 50) * 50) + " m" : "–";
-      const wd = r.wind === r.wind ? (r.dir === r.dir ? DIRS[sector(r.dir)] + " " : "") + Math.round(r.wind) : "–";
+      const wd = r.wind === r.wind ? (r.dir === r.dir ? dirs()[sector(r.dir)] + " " : "") + Math.round(r.wind) : "–";
       h += `<tr${cur}><td>${winLabel(r.w)}</td><td>${sn}</td><td>${sl}</td><td>${wd}</td></tr>`;
     }
     h += "</tbody></table>";
     const r = info.rows.find(x => x.w.id === S.win);
     if (r) {
       const bits = [];
-      if (r.p === r.p) bits.push(`Niederschlag ${Math.round(r.p)} mm`);
-      if (r.gust === r.gust) bits.push(`Böen bis ${Math.round(r.gust)} km/h`);
-      if (t && r.sl === r.sl && r.p >= 0.5) bits.push(t.elev >= r.sl ? "hier als <b>Schnee</b>" : "hier als <b>Regen</b>");
+      if (r.p === r.p) bits.push(`${tr("Precipitation", "Niederschlag")} ${Math.round(r.p)} mm`);
+      if (r.gust === r.gust) bits.push(`${tr("Gusts up to", "Böen bis")} ${Math.round(r.gust)} km/h`);
+      if (t && r.sl === r.sl && r.p >= 0.5) bits.push(t.elev >= r.sl ? tr("falls here as <b>snow</b>", "hier als <b>Schnee</b>") : tr("falls here as <b>rain</b>", "hier als <b>Regen</b>"));
       if (bits.length) h += `<div class="note">${winLabel(r.w)}: ${bits.join(" · ")}</div>`;
     }
-    h += '<div class="note">Wind: höchstes Stundenmittel in km/h, Richtung = woher</div>';
-  } else h += '<div class="note">Keine Wetterdaten geladen.</div>';
-  if (info.depth === info.depth) h += `<div class="note">Schneehöhe ${fmtDay(META.snowdepth.day + "T12:00Z")}: <b>${Math.round(info.depth)} cm</b> (Modell)</div>`;
+    h += '<div class="note">' + tr("Wind: highest hourly mean in km/h, direction = where from", "Wind: höchstes Stundenmittel in km/h, Richtung = woher") + "</div>";
+  } else h += '<div class="note">' + tr("No weather data loaded.", "Keine Wetterdaten geladen.") + "</div>";
+  if (info.depth === info.depth) h += `<div class="note">${tr("Snow depth", "Schneehöhe")} ${fmtDay(META.snowdepth.day + "T12:00Z")}: <b>${Math.round(info.depth)} cm</b> (${tr("model", "Modell")})</div>`;
   return h + "</div>";
 }
 
@@ -889,9 +906,9 @@ map.on("click", async e => {
     $("#sheet").classList.remove("open"); $("#grip").setAttribute("aria-expanded", false); syncInsets();
   }
   const pop = L.popup({ maxWidth: 320, autoPanPaddingTopLeft: [10, 140], autoPanPaddingBottomRight: [10, 160] })
-    .setLatLng(e.latlng).setContent('<div class="pp">Lade…</div>').openOn(map);
+    .setLatLng(e.latlng).setContent('<div class="pp">' + tr("Loading…", "Lade…") + "</div>").openOn(map);
   try { pop.setContent(popupHtml(e.latlng, await pointInfo(e.latlng))); }
-  catch (err) { console.error(err); pop.setContent('<div class="pp">Fehler beim Laden.</div>'); }
+  catch (err) { console.error(err); pop.setContent('<div class="pp">' + tr("Couldn't load this.", "Fehler beim Laden.") + "</div>"); }
 });
 
 // ------------------------------------------------------------- location ----
@@ -900,7 +917,7 @@ const LocControl = L.Control.extend({
   onAdd() {
     const div = L.DomUtil.create("div", "leaflet-bar");
     const a = L.DomUtil.create("a", "locbtn", div);
-    a.href = "#"; a.title = "Mein Standort"; a.setAttribute("role", "button"); a.innerHTML = "◎";
+    a.href = "#"; a.title = tr("My location", "Mein Standort"); a.setAttribute("role", "button"); a.innerHTML = "◎";
     L.DomEvent.on(a, "click", ev => { L.DomEvent.preventDefault(ev); L.DomEvent.stopPropagation(ev); map.locate({ setView: true, maxZoom: 14, enableHighAccuracy: true }); });
     return div;
   },
@@ -914,7 +931,7 @@ map.on("locationfound", e => {
     L.circleMarker(e.latlng, { radius: 7, color: "#fff", weight: 2, fillColor: "#1a73e8", fillOpacity: 1 }),
   ]).addTo(map);
 });
-map.on("locationerror", e => toast("Standort nicht verfügbar: " + e.message));
+map.on("locationerror", e => toast(tr("Location not available: ", "Standort nicht verfügbar: ") + e.message));
 
 // ------------------------------------------------------------------ GPX ----
 let track = null;
@@ -932,7 +949,7 @@ async function loadGpx(text, name, fit) {
   let pts = [...xml.getElementsByTagName("trkpt")];
   if (!pts.length) pts = [...xml.getElementsByTagName("rtept")];
   const raw = pts.map(p => [+p.getAttribute("lat"), +p.getAttribute("lon")]).filter(p => isFinite(p[0]) && isFinite(p[1]));
-  if (raw.length < 2) { toast("Keine Spur in der GPX-Datei gefunden"); return; }
+  if (raw.length < 2) { toast(tr("No track found in the GPX file", "Keine Spur in der GPX-Datei gefunden")); return; }
   if (text.length < 1500000) { store.set("gpx", text); store.set("gpxName", name); }
   // densify to <= 25 m so short steep sections show up
   const ptsD = [raw[0]];
@@ -968,11 +985,17 @@ async function loadGpx(text, name, fit) {
   L.circleMarker(ptsD[0], { radius: 6, color: "#fff", weight: 2, fillColor: "#2f9e44", fillOpacity: 1 }).addTo(group);
   L.circleMarker(ptsD[ptsD.length - 1], { radius: 6, color: "#fff", weight: 2, fillColor: "#c92a2a", fillOpacity: 1 }).addTo(group);
   group.addTo(map);
-  track = { group, bounds: L.latLngBounds(ptsD) };
+  track = { group, bounds: L.latLngBounds(ptsD), stats: { name, dist, up, maxS } };
   $("#track").classList.add("on");
-  $("#track-stats").innerHTML = `<b>${name.replace(/</g, "&lt;")}</b><br>${(dist / 1000).toLocaleString("de-AT", { maximumFractionDigits: 1 })} km · ↑ ${fmtN(up)} Hm · steilste Stelle ${Math.round(maxS)}°`;
+  renderTrackStats();
   $("#track-legend").innerHTML = C_TRACK.map((c, i) => item(c.slice(1), i ? c[0] + "°" : "< 30°")).join("");
   if (fit) map.fitBounds(track.bounds, { padding: [30, 30] });
+}
+
+function renderTrackStats() {
+  if (!track) return;
+  const { name, dist, up, maxS } = track.stats;
+  $("#track-stats").innerHTML = `<b>${name.replace(/</g, "&lt;")}</b><br>${(dist / 1000).toLocaleString(LOC(), { maximumFractionDigits: 1 })} km · ↑ ${fmtN(up)} ${tr("m", "Hm")} · ${tr("steepest", "steilste Stelle")} ${Math.round(maxS)}°`;
 }
 
 function clearTrack(keep) {
@@ -994,9 +1017,10 @@ map.on("moveend", () => {
 });
 map.on("zoomend", () => {
   renderLegends();
-  if (S.terr !== "off" && map.getZoom() < 11 && !zoomWarned) { zoomWarned = true; toast("Gelände ab Zoom 11 – näher heranzoomen"); }
+  if (S.terr !== "off" && map.getZoom() < 11 && !zoomWarned) { zoomWarned = true; toast(tr("Terrain from zoom 11; zoom in closer", "Gelände ab Zoom 11 – näher heranzoomen")); }
 });
 let zoomWarned = false;
+let loadFailed = null;
 
 async function loadData() {
   try {
@@ -1004,8 +1028,8 @@ async function loadData() {
     if (!r.ok) throw new Error("HTTP " + r.status);
     META = await r.json();
   } catch (e) {
-    $("#when").textContent = "Wetterdaten noch nicht verfügbar – Gelände funktioniert trotzdem.";
-    $("#status").innerHTML = '<p class="err">meta.json nicht gefunden (' + e.message + ").</p>";
+    loadFailed = e.message;
+    renderWhen(); renderStatus();
     renderLegends();
     return;
   }
@@ -1019,15 +1043,27 @@ async function loadData() {
   redrawWx();
   if (S.terr === "lee") terrLayer.redraw();
   renderLegends();
-  const age = (Date.now() - new Date(META.generated)) / 3.6e6;
-  const errs = Object.entries(META.errors || {});
-  $("#status").innerHTML =
-    `<p>Stand: ${fmtTime(META.generated)}${age > 8 ? ' <span class="err">(älter als 8 h)</span>' : ""} · Analyse bis ${META.inca_end ? fmtTime(META.inca_end) : "–"}` +
-    ` · Modelllauf ${META.nwp_ref ? fmtTime(META.nwp_ref) : "–"}` + (META.snowdepth ? ` · Schneehöhe ${fmtDay(META.snowdepth.day + "T12:00Z")}` : "") + "</p>" +
-    (errs.length ? `<p class="err">Teilweise fehlgeschlagen: ${errs.map(([k]) => k).join(", ")} – ältere Daten werden gezeigt.</p>` : "");
+  renderStatus();
   // the rest in the background, so tapping the map is quick
   setTimeout(() => { META.windows.forEach(w => ensureWin(w.id)); loadDepth(); }, 800);
 }
+
+function renderStatus() {
+  if (loadFailed) { $("#status").innerHTML = '<p class="err">' + tr("meta.json not found (", "meta.json nicht gefunden (") + loadFailed.replace(/</g, "&lt;") + ").</p>"; return; }
+  if (!META) return;
+  const age = (Date.now() - new Date(META.generated)) / 3.6e6;
+  const errs = Object.entries(META.errors || {});
+  $("#status").innerHTML =
+    `<p>${tr("Updated", "Stand")}: ${fmtTime(META.generated)}${age > 8 ? ' <span class="err">(' + tr("older than 8 h", "älter als 8 h") + ")</span>" : ""} · ${tr("analysis until", "Analyse bis")} ${META.inca_end ? fmtTime(META.inca_end) : "–"}` +
+    ` · ${tr("model run", "Modelllauf")} ${META.nwp_ref ? fmtTime(META.nwp_ref) : "–"}` + (META.snowdepth ? ` · ${tr("snow depth", "Schneehöhe")} ${fmtDay(META.snowdepth.day + "T12:00Z")}` : "") + "</p>" +
+    (errs.length ? `<p class="err">${tr("Partly failed", "Teilweise fehlgeschlagen")}: ${errs.map(([k]) => k).join(", ")} – ${tr("showing older data.", "ältere Daten werden gezeigt.")}</p>` : "");
+}
+
+// EN/DE switch: redraw everything that has words or numbers in it
+if (window.pfLang) window.pfLang.on(() => {
+  renderChips(); renderWhen(); renderLegends(); buildRose(); fillBases(); renderStatus(); renderTrackStats();
+  map.closePopup();
+});
 
 (function boot() {
   setBase(S.base);
@@ -1041,7 +1077,7 @@ async function loadData() {
   renderLegends();
   loadData();
   const g = store.get("gpx", null);
-  if (g) loadGpx(g, store.get("gpxName", "Spur"), false).catch(() => {});
+  if (g) loadGpx(g, store.get("gpxName", tr("Track", "Spur")), false).catch(() => {});
 })();
 </script>
 <script src="../assets/menu.js" defer></script>
