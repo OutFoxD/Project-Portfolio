@@ -16,6 +16,7 @@ const CARDS = [
   ['brompton-colours', 'Brompton colour scheme', 'protofox.at/brompton-colours'],
   ['skitour', 'Skitour: Neuschnee, Schneefallgrenze und Wind', 'protofox.at/skitour'],
   ['community', 'Community ideas', 'protofox.at/community'],
+  ['micarray', 'MicArray: Firmware und Einstellungen direkt im Browser', 'protofox.at/micarray'],
 ];
 const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 

@@ -1,0 +1,250 @@
+#include "audio.h"
+#include "pins.h"
+#include "shared.h"
+#include "calib.h"
+#include "driver/i2s_std.h"
+#include "esp_heap_caps.h"
+#include <math.h>
+#include <algorithm>
+
+AudioLog gLog;
+
+// ======================= AudioLog =======================
+bool AudioLog::begin(uint32_t capacityFrames) {
+  cap_ = capacityFrames;
+  buf_ = (int16_t*)heap_caps_malloc((size_t)cap_ * NUM_CH * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  wr_ = 0;
+  return buf_ != nullptr;
+}
+
+void AudioLog::push(const int16_t* frames, uint32_t n) {
+  uint64_t w;
+  portENTER_CRITICAL(&mux_); w = wr_; portEXIT_CRITICAL(&mux_);
+  uint32_t idx = (uint32_t)(w % cap_);
+  uint32_t first = std::min<uint32_t>(n, cap_ - idx);
+  memcpy(buf_ + (size_t)idx * NUM_CH, frames, (size_t)first * NUM_CH * sizeof(int16_t));
+  if (n > first) memcpy(buf_, frames + (size_t)first * NUM_CH, (size_t)(n - first) * NUM_CH * sizeof(int16_t));
+  portENTER_CRITICAL(&mux_); wr_ = w + n; portEXIT_CRITICAL(&mux_);
+}
+
+uint64_t AudioLog::head() {
+  uint64_t w;
+  portENTER_CRITICAL(&mux_); w = wr_; portEXIT_CRITICAL(&mux_);
+  return w;
+}
+
+uint32_t AudioLog::read(uint64_t& pos, int16_t* out, uint32_t maxFrames) {
+  uint64_t w = head();
+  if (pos > w) pos = w;
+  // Sicherheitsabstand: Leser darf nicht in den Bereich, der gerade überschrieben wird
+  uint64_t safe = (uint64_t)cap_ - 2 * BLOCK_FRAMES;
+  if (w - pos > safe) pos = w - safe / 2;          // zu langsam -> nach vorn springen
+  uint32_t n = (uint32_t)std::min<uint64_t>(w - pos, (uint64_t)maxFrames);
+  if (n == 0) return 0;
+  uint32_t idx = (uint32_t)(pos % cap_);
+  uint32_t first = std::min<uint32_t>(n, cap_ - idx);
+  memcpy(out, buf_ + (size_t)idx * NUM_CH, (size_t)first * NUM_CH * sizeof(int16_t));
+  if (n > first) memcpy(out + (size_t)first * NUM_CH, buf_, (size_t)(n - first) * NUM_CH * sizeof(int16_t));
+  pos += n;
+  return n;
+}
+
+// ======================= I2S =======================
+static i2s_chan_handle_t rx0 = nullptr;   // Master: Mic 1 (L) + Mic 3 (R)
+static i2s_chan_handle_t rx1 = nullptr;   // Slave:  Mic 2 (L) + Mic 4 (R)
+static const int micBus[NUM_CH]  = MIC_BUS;
+static const int micSlot[NUM_CH] = MIC_SLOT;
+static TaskHandle_t captureHandle = nullptr;
+static volatile bool running = false;
+static volatile float levelDb = -120.0f;
+static volatile uint32_t lastVoiceMs = 0;
+
+static bool initChannel(i2s_port_t port, i2s_role_t role, int bclk, int ws, int din, bool stereo, i2s_chan_handle_t* h) {
+  i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(port, role);
+  cc.dma_desc_num = 8;
+  cc.dma_frame_num = BLOCK_FRAMES;
+  if (i2s_new_channel(&cc, nullptr, h) != ESP_OK) return false;
+
+  i2s_std_config_t sc = {
+    .clk_cfg  = I2S_STD_CLK_DEFAULT_CONFIG(SAMPLE_RATE),
+    .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT,
+                                                    stereo ? I2S_SLOT_MODE_STEREO : I2S_SLOT_MODE_MONO),
+    .gpio_cfg = {
+      .mclk = I2S_GPIO_UNUSED,
+      .bclk = (gpio_num_t)bclk,
+      .ws   = (gpio_num_t)ws,
+      .dout = I2S_GPIO_UNUSED,
+      .din  = (gpio_num_t)din,
+      .invert_flags = { .mclk_inv = false, .bclk_inv = false, .ws_inv = false },
+    },
+  };
+  if (!stereo) sc.slot_cfg.slot_mask = I2S_STD_SLOT_LEFT;
+  return i2s_channel_init_std_mode(*h, &sc) == ESP_OK;
+}
+
+static inline int16_t sat16(float v) {
+  if (v > 32767.f) return 32767;
+  if (v < -32768.f) return -32768;
+  return (int16_t)v;
+}
+
+// Biquad-Hochpass (RBJ, Butterworth Q = 0,707) – einer pro Kanal
+struct Biquad {
+  float b0, b1, b2, a1, a2, z1 = 0, z2 = 0;
+  void highpass(float fc, float fs) {
+    float w = 2.0f * PI * fc / fs, c = cosf(w), s = sinf(w), alpha = s / (2.0f * 0.7071f);
+    float a0 = 1.0f + alpha;
+    b0 = (1.0f + c) / 2.0f / a0; b1 = -(1.0f + c) / a0; b2 = b0;
+    a1 = -2.0f * c / a0; a2 = (1.0f - alpha) / a0;
+  }
+  inline float run(float x) {               // Transposed Direct Form II
+    float y = b0 * x + z1;
+    z1 = b1 * x - a1 * y + z2;
+    z2 = b2 * x - a2 * y;
+    return y;
+  }
+};
+
+// ---------- Kalibrierung: Zustand ----------
+static const int DL = 64;                          // max. Ausgleich ±63 Samples
+static const int RAWN = 2048;                      // Rohdaten-Ring für das Klatsch-Fenster
+static float* rawRing[NUM_CH];
+static volatile bool calArmed = false;
+static volatile bool calPending = false;
+static int   pendDelay[NUM_CH];
+static float pendGainDb[NUM_CH];
+static volatile uint64_t calAppliedFrame = 0;
+
+void audioArmCalibration(bool on) { calArmed = on; }
+uint64_t audioCalAppliedFrame() { return calAppliedFrame; }
+
+void audioSetCalibration(int offset, const float trimDb[NUM_CH]) {
+  if (offset > DL - 1) offset = DL - 1;
+  if (offset < -(DL - 1)) offset = -(DL - 1);
+  // I2S1 kommt später -> Mics an I2S0 verzögern; kommt früher -> Mics an I2S1 verzögern
+  for (int c = 0; c < NUM_CH; c++)
+    pendDelay[c] = micBus[c] == 0 ? (offset > 0 ? offset : 0) : (offset < 0 ? -offset : 0);
+  for (int c = 0; c < NUM_CH; c++) pendGainDb[c] = trimDb[c];
+  calPending = true;
+}
+
+static void captureTask(void*) {
+  const size_t N = BLOCK_FRAMES;
+  int32_t* b0 = (int32_t*)heap_caps_malloc(N * 2 * sizeof(int32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  int32_t* b1 = (int32_t*)heap_caps_malloc(N * 2 * sizeof(int32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  int16_t* out = (int16_t*)heap_caps_malloc(N * NUM_CH * sizeof(int16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  for (int c = 0; c < NUM_CH; c++) rawRing[c] = (float*)heap_caps_malloc(RAWN * sizeof(float), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  static float dline[NUM_CH][DL] = {};
+  int dpos = 0;
+  int delay[NUM_CH] = {};
+
+  Biquad hp[NUM_CH];
+  for (auto& f : hp) f.highpass(HPF_HZ, (float)SAMPLE_RATE);
+  const float manualDb[NUM_CH] = MIC_TRIM_DB;
+  float gain[NUM_CH];
+  auto setGains = [&](const float* autoDb) {
+    for (int c = 0; c < NUM_CH; c++) gain[c] = powf(10.0f, (manualDb[c] + autoDb[c]) / 20.0f);
+  };
+  const float zero[NUM_CH] = {};
+  setGains(zero);
+  const float scale = 1.0f / (float)(1UL << GAIN_SHIFT);
+  float noiseFloor = -60.0f;
+
+  // Klatsch-Erkennung
+  uint32_t sampleCount = 0;            // Samples seit Start (Index in rawRing)
+  float bgRms = 30.0f, prevPk = 1e9f;
+  int postBlocks = -1; uint32_t clapStart = 0;
+  const float clapMin = 32768.0f * powf(10.0f, CAL_CLAP_MIN_DBFS / 20.0f);
+
+  for (;;) {
+    if (!running) { vTaskDelay(pdMS_TO_TICKS(20)); continue; }
+    size_t r0 = 0, r1 = 0;
+    if (i2s_channel_read(rx0, b0, N * 2 * sizeof(int32_t), &r0, 200) != ESP_OK) continue;
+    if (i2s_channel_read(rx1, b1, N * 2 * sizeof(int32_t), &r1, 200) != ESP_OK) continue;
+
+    if (calPending) {                  // neue Kalibrierung ab diesem Block
+      for (int c = 0; c < NUM_CH; c++) delay[c] = pendDelay[c];
+      setGains(pendGainDb);
+      calAppliedFrame = gLog.head();
+      calPending = false;
+    }
+
+    double sumSq = 0, rawSq = 0;
+    float pk = 0;
+    uint32_t blockStart = sampleCount;
+    for (size_t i = 0; i < N; i++) {
+      float in[NUM_CH];
+      for (int c = 0; c < NUM_CH; c++) in[c] = (float)(micBus[c] == 0 ? b0[2 * i + micSlot[c]] : b1[2 * i + micSlot[c]]);
+      int rp = sampleCount % RAWN;
+      for (int c = 0; c < NUM_CH; c++) {
+        float h = hp[c].run(in[c] * scale);       // gefiltert, ohne Abgleich, nicht begrenzt
+        rawRing[c][rp] = h;
+        float ah = fabsf(h); if (ah > pk) pk = ah;
+        rawSq += (double)h * h;
+        dline[c][dpos] = h;                        // Laufzeitausgleich
+        float y = dline[c][(dpos - delay[c] + DL) % DL] * gain[c];
+        out[i * NUM_CH + c] = sat16(y);
+        sumSq += (double)y * y;
+      }
+      dpos = (dpos + 1) % DL;
+      sampleCount++;
+    }
+    gLog.push(out, N);
+
+    // ---- Klatscher suchen (nur während auf Kalibrierung gewartet wird) ----
+    if (calArmed && !calibBusy()) {
+      float blkRms = sqrtf((float)(rawSq / (N * NUM_CH)));
+      if (postBlocks < 0) {
+        bool sudden    = pk > prevPk * 8.0f;          // > 18 dB Sprung zum vorigen Block
+        bool loud      = pk > clapMin && pk > bgRms * 30.0f;
+        bool impulsive = pk > blkRms * 4.0f;          // Klatscher: kurz und spitz
+        if (sudden && loud && impulsive) { postBlocks = 3; clapStart = blockStart; }
+        else if (pk < bgRms * 6.0f) bgRms = 0.97f * bgRms + 0.03f * blkRms;   // Grundrauschen
+      } else if (--postBlocks == 0) {
+        // Fenster: 10 ms vor bis ~70 ms nach Beginn des Klatsch-Blocks
+        uint32_t s0 = clapStart - SAMPLE_RATE / 100;
+        for (int c = 0; c < NUM_CH; c++) {
+          float* dst = calibBuffer(c);
+          for (int n = 0; n < CAL_WIN; n++) dst[n] = rawRing[c][(s0 + n) % RAWN];
+        }
+        calibSignal(bgRms);
+        postBlocks = -1;
+      }
+    }
+    prevPk = pk > 1.0f ? pk : 1.0f;
+
+    // Sprach-/Geräuscherkennung für die Abschaltautomatik
+    float rms = sqrtf((float)(sumSq / (N * NUM_CH))) + 1e-3f;
+    float db = 20.0f * log10f(rms / 32768.0f);
+    levelDb = db;
+    if (db < noiseFloor) noiseFloor = db;              // schnell nach unten
+    else noiseFloor += 0.02f;                          // langsam nach oben (~1 dB/s)
+    if (db > noiseFloor + VAD_MARGIN_DB && db > VAD_MIN_DBFS) {
+      lastVoiceMs = millis();
+      noteActivity();
+    }
+  }
+}
+
+bool audioBegin() {
+  if (!gLog.begin((uint32_t)SAMPLE_RATE * AUDIO_LOG_SECONDS)) return false;
+  // Slave zuerst anlegen und starten, dann den Master: beide sehen so denselben ersten WS-Takt
+  if (!initChannel(I2S_NUM_1, I2S_ROLE_SLAVE, PIN_I2S1_SCK_IN, PIN_I2S1_WS_IN, PIN_I2S1_SD, true, &rx1)) return false;
+  if (!initChannel(I2S_NUM_0, I2S_ROLE_MASTER, PIN_I2S0_SCK, PIN_I2S0_WS, PIN_I2S0_SD, true, &rx0)) return false;
+  i2s_channel_enable(rx1);
+  i2s_channel_enable(rx0);
+  delay(120);                                   // INMP441 brauchen ~85 ms nach Taktstart
+  running = true;
+  if (!captureHandle) xTaskCreatePinnedToCore(captureTask, "capture", 6144, nullptr, 20, &captureHandle, 1);
+  return true;
+}
+
+void audioStop() {
+  running = false;
+  delay(30);
+  if (rx0) { i2s_channel_disable(rx0); i2s_del_channel(rx0); rx0 = nullptr; }
+  if (rx1) { i2s_channel_disable(rx1); i2s_del_channel(rx1); rx1 = nullptr; }
+}
+
+float audioLevelDbfs() { return levelDb; }
+uint32_t audioLastVoiceMs() { return lastVoiceMs; }

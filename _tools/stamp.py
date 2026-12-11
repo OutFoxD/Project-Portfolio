@@ -9,7 +9,8 @@ import hashlib, os, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGES = ["_layouts/default.html", "now/index.html", "bench/index.html", "community/index.html",
-         "brompton/index.html", "brompton-colours/index.html", "skitour/index.html", "sds/index.html"]
+         "brompton/index.html", "brompton-colours/index.html", "skitour/index.html", "sds/index.html",
+         "_micarray/site_head.html"]   # MicArray: the workflow builds micarray/index.html from this
 REF = re.compile(r'((?:\.\./)?assets/)([\w.-]+\.(?:css|js|svg|png|jpg|webp))(?:\?v=[0-9a-f]+)?(?=["\'])')
 
 def version(name, cache={}):

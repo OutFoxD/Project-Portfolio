@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MicArray</title>
+<!--SITE_HEAD-->
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2330;--mut:#6b7280;--line:#e3e6eb;--acc:#2563eb;--red:#dc2626;--grn:#16a34a;--blu:#2563eb;--warn:#b45309}
+@media (prefers-color-scheme:dark){:root{--bg:#121417;--card:#1b1f24;--ink:#e8eaed;--mut:#9aa1ab;--line:#2c323a;--acc:#5b8cff}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px}
+.top{display:flex;align-items:center;gap:10px;max-width:760px;margin:auto}
+.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top small{color:var(--mut);font-weight:400}
+.leds{display:flex;gap:6px}
+.led{display:flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--mut);letter-spacing:.03em}
+.led i{width:10px;height:10px;border-radius:50%;background:var(--line);display:inline-block}
+.led.on i{box-shadow:0 0 6px currentColor}
+.led.b.on{color:var(--blu)}.led.b.on i{background:var(--blu)}
+.led.r.on{color:var(--red)}.led.r.on i{background:var(--red)}
+.led.g.on{color:var(--grn)}.led.g.on i{background:var(--grn)}
+.led.r.pulse i{animation:p 1s infinite}@keyframes p{50%{opacity:.25}}
+nav{display:flex;gap:4px;max-width:760px;margin:8px auto 0;overflow-x:auto}
+nav button{flex:1 1 auto;border:0;background:none;padding:8px 6px;font-size:14px;border-radius:8px;color:var(--mut);font:inherit;font-weight:600;cursor:pointer}
+nav button.act{background:var(--bg);color:var(--ink)}
+main{max-width:760px;margin:auto;padding:14px 12px 90px}
+main.wait section{display:none!important}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row span:first-child{color:var(--mut)}
+.row span:last-child{text-align:right;overflow-wrap:anywhere}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button.b{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 14px;border-radius:9px;font:inherit;font-weight:600;cursor:pointer}
+button.b.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button.b.rec{background:var(--red);border-color:var(--red);color:#fff}
+button.b.warn{color:var(--red)}
+button.b:disabled{opacity:.5}
+.big{font-size:17px;padding:12px 20px;flex:1}
+.meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:4px}
+.meter b{display:block;height:100%;width:0;background:var(--grn);transition:width .4s}
+label.f{display:block;margin:10px 0 4px;font-weight:600;font-size:14px}
+label.f small{font-weight:400;color:var(--mut)}
+input[type=text],input[type=password],input[type=url],input[type=number],select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+input[type=range]{width:100%}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.sw:first-of-type{border-top:0}
+.sw small{display:block;color:var(--mut)}
+.sw input{width:20px;height:20px;flex:none}
+.save{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 12px;display:none}
+.save div{max-width:760px;margin:auto;display:flex;gap:10px;align-items:center}
+.save span{flex:1;color:var(--mut);font-size:14px}
+.banner{background:#fff7e6;color:#7a4a00;border:1px solid #f3d39b;border-radius:12px;padding:12px 14px;margin-bottom:12px}
+@media (prefers-color-scheme:dark){.banner{background:#2d2312;color:#f3d39b;border-color:#5a4520}}
+.nets{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.nets button{text-align:left;display:flex;justify-content:space-between}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td{padding:7px 4px;border-top:1px solid var(--line);vertical-align:middle}
+td.n{overflow-wrap:anywhere}
+td.a{white-space:nowrap;text-align:right}
+td.a a,td.a button{font-size:13px;padding:5px 9px}
+a.b{display:inline-block;text-decoration:none;border:1px solid var(--line);color:var(--ink);border-radius:9px;font-weight:600}
+.mut{color:var(--mut)}
+#toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%;z-index:9}
+#toast.show{opacity:1}#toast.err{background:var(--red)}
+.hide{display:none!important}
+.label{border:2px dashed var(--line);border-radius:12px;padding:14px;display:flex;gap:14px;align-items:center}
+.label svg{width:130px;height:130px;flex:none;background:#fff;border-radius:6px}
+.label b{font-size:18px}
+pre#log{max-height:180px;overflow:auto;font-size:12px;background:var(--bg);padding:8px;border-radius:8px;margin:0}
+.prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}.prog b{display:block;height:100%;width:0;background:var(--acc)}
+@media print{header,nav,.card:not(#labelCard),.save,#toast,.noprint{display:none!important}main{padding:0}#labelCard{border:0}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1 id="title">MicArray <small id="dev"></small></h1>
+    <div class="leds">
+      <span class="led b" id="lOn"><i></i>ON</span>
+      <span class="led r" id="lRec"><i></i>REC</span>
+      <span class="led g" id="lCloud"><i></i>CLOUD</span>
+    </div>
+  </div>
+  <nav id="tabs">
+    <button data-t="status" class="act">Status</button>
+    <button data-t="settings">Einstellungen</button>
+    <button data-t="files">Aufnahmen</button>
+    <button data-t="system">System</button>
+  </nav>
+</header>
+
+<main>
+  <!-- Verbindung über USB (nur wenn die Seite nicht vom Gerät kommt) -->
+  <div class="card hide" id="serialCard">
+    <h2>Verbindung über USB</h2>
+    <p class="mut" style="margin-top:0">Gerät per USB-C anstecken, dann verbinden. Geht in Chrome und Edge am Computer und in Chrome auf Android (USB-C-Kabel). Ohne Treiber.</p>
+    <div class="btns"><button class="b pri" id="serBtn">Mit Gerät verbinden</button></div>
+  </div>
+
+  <div class="card hide" id="flashCard">
+    <h2>Firmware installieren / aktualisieren</h2>
+    <ol style="margin:0 0 10px;padding-left:1.2em">
+      <li>Gerät per USB-C anstecken.</li>
+      <li><b>Flash-Modus:</b> Läuft schon MicArray-Firmware drauf, genügt <i>Flash-Modus starten</i> (Port des Geräts wählen).
+        Beim allerersten Mal: am ESP-Board <b>BOOT</b> halten, <b>RESET</b> kurz drücken, BOOT loslassen.</li>
+      <li><i>Installieren</i> klicken und den Port <b>„USB JTAG/serial debug unit“</b> wählen. Beim ersten Mal „Gerät löschen“ ankreuzen. Danach startet das Gerät neu (sonst RESET drücken).</li>
+    </ol>
+    <div class="btns">
+      <button class="b" id="bootBtn">Flash-Modus starten</button>
+      <span id="ewt" class="hide"><esp-web-install-button manifest="manifest.json">
+        <button slot="activate" class="b pri">Installieren</button>
+        <span slot="unsupported" class="mut">Dieser Browser kann kein Web Serial – Chrome oder Edge nehmen.</span>
+        <span slot="not-allowed" class="mut">Flashen geht nur, wenn diese Seite über https läuft.</span>
+      </esp-web-install-button></span>
+    </div>
+    <p class="mut hide" id="noFw" style="margin:10px 0 0">Hier liegt noch keine Firmware (Ordner firmware/) – siehe Anleitung zum Web-Tool.</p>
+  </div>
+
+  <div class="banner hide" id="setupBanner">
+    <b>Einrichtung:</b> Trag unter <i>Einstellungen</i> dein WLAN und die Server-Adresse ein und speichere.
+    Danach startet das Gerät neu und ist im WLAN unter <b id="hostHint"></b> erreichbar (Benutzer <b>admin</b>,
+    Passwort = Einrichtungscode, solange du kein eigenes setzt).
+  </div>
+
+  <!-- ================= STATUS ================= -->
+  <section id="t-status">
+    <div class="card">
+      <div class="btns">
+        <button class="b big pri" id="recBtn">Aufnahme starten</button>
+        <button class="b" data-cmd="recal">Neu kalibrieren</button>
+        <button class="b" data-cmd="identify">Gerät finden</button>
+      </div>
+      <div style="margin-top:12px" class="mut">Pegel <span id="lvl">–</span></div>
+      <div class="meter"><b id="lvlBar"></b></div>
+      <p class="mut hide" id="calHint" style="margin:10px 0 0">Wartet auf den Kalibrier-Klatscher: einmal 30–50 cm über der Mitte klatschen.</p>
+    </div>
+    <div class="card"><h2>Gerät</h2><div id="sDev"></div></div>
+    <div class="card"><h2>Verbindungen</h2><div id="sNet"></div></div>
+    <div class="card"><h2>Kalibrierung</h2><div id="sCal"></div></div>
+  </section>
+
+  <!-- ================= EINSTELLUNGEN ================= -->
+  <section id="t-settings" class="hide">
+    <form id="form" autocomplete="off">
+      <div class="card"><h2>Gerät</h2>
+        <label class="f">Name <small>z. B. „Raum Donau – vorne“</small></label>
+        <input type="text" name="name" maxlength="39">
+      </div>
+      <div class="card"><h2>WLAN</h2>
+        <label class="f">Netzwerk (SSID)</label>
+        <input type="text" name="wifi_ssid" maxlength="32">
+        <div class="btns" style="margin-top:8px"><button type="button" class="b" id="scanBtn">Netze suchen</button></div>
+        <div class="nets" id="nets"></div>
+        <label class="f">Passwort <small id="wpHint"></small></label>
+        <input type="password" name="wifi_pass" maxlength="64" placeholder="">
+      </div>
+      <div class="card"><h2>Server (WebSocket)</h2>
+        <div class="sw"><div>Audio an den Server senden<small>Rechner mit empfaenger.py ws oder dein Cloud-Dienst</small></div><input type="checkbox" name="ws_enable"></div>
+        <label class="f">Adresse <small>ws://… oder wss://…</small></label>
+        <input type="text" name="ws_url" maxlength="127" placeholder="ws://192.168.1.50:8765/audio">
+        <label class="f">Token <small>optional, geht als „Authorization: Bearer …“ mit</small></label>
+        <input type="text" name="ws_token" maxlength="64">
+      </div>
+      <div class="card"><h2>Aufnahme</h2>
+        <div class="sw"><div>Auf SD-Karte speichern</div><input type="checkbox" name="sd"></div>
+        <div class="sw"><div>Klatsch-Kalibrierung<small>bei der ersten Aufnahme nach dem Aufwachen</small></div><input type="checkbox" name="cal"></div>
+        <div class="sw"><div>Aufnahme beim Einstecken von USB starten</div><input type="checkbox" name="rec_on_usb"></div>
+        <div class="sw"><div>Bluetooth (BLE)<small>Audio an Handy/Rechner ohne WLAN</small></div><input type="checkbox" name="ble"></div>
+        <label class="f">Ausschalten nach <span id="idleV"></span> <small>Stille und keine Bewegung</small></label>
+        <input type="range" name="idle_min" min="0" max="60" step="1">
+      </div>
+      <div class="card"><h2>Bedienung</h2>
+        <label class="f">Doppeltipp <span id="tapV" class="mut"></span></label>
+        <input type="range" name="tap" min="4" max="20" step="1">
+        <label class="f">Helligkeit Status-LEDs <span id="ledV" class="mut"></span></label>
+        <input type="range" name="led" min="0" max="255" step="5">
+        <div class="sw"><div>Eingebaute LED des ESP-Boards<small>zum Ausprobieren ohne Gehäuse</small></div><input type="checkbox" name="onboard_led"></div>
+        <label class="f">Helligkeit Board-LED <span id="obV" class="mut"></span></label>
+        <input type="range" name="onboard_bright" min="0" max="255" step="5">
+      </div>
+      <div class="card"><h2>Zugang</h2>
+        <label class="f">Neues Admin-Passwort <small id="apHint"></small></label>
+        <input type="password" name="admin_pass" maxlength="32" placeholder="unverändert lassen">
+        <label class="f">Zeitzone <small>POSIX, für Dateinamen</small></label>
+        <input type="text" name="tz" maxlength="47">
+      </div>
+    </form>
+  </section>
+
+  <!-- ================= AUFNAHMEN ================= -->
+  <section id="t-files" class="hide">
+    <div class="card"><h2>Aufnahmen auf der SD-Karte</h2>
+      <p class="mut" id="filesInfo" style="margin-top:0"></p>
+      <table id="files"></table>
+    </div>
+  </section>
+
+  <!-- ================= SYSTEM ================= -->
+  <section id="t-system" class="hide">
+    <div class="card" id="labelCard"><h2 class="noprint">Einrichtungs-Etikett</h2>
+      <div class="label">
+        <div id="qr"></div>
+        <div><b id="lbName">MicArray</b><br>
+          <span class="mut">WLAN</span> <span id="lbSsid"></span><br>
+          <span class="mut">Code</span> <b id="lbCode"></b><br>
+          <span class="mut">Adresse</span> 192.168.4.1<br>
+          <span class="mut" style="font-size:12px">Gerät 3 s auf den Kopf legen → Einrichtungs-WLAN</span></div>
+      </div>
+      <p class="mut noprint">QR-Code mit der Handy-Kamera scannen = mit dem Einrichtungs-WLAN verbinden. Ausdrucken und unter das Gerät kleben. Derselbe Inhalt passt auch auf einen NFC-Sticker (Eintrag „WLAN“).</p>
+      <div class="btns noprint"><button class="b" onclick="print()">Etikett drucken</button></div>
+    </div>
+    <div class="card"><h2>Einrichtungs-WLAN</h2>
+      <p class="mut" style="margin-top:0" id="apText"></p>
+      <div class="btns"><button class="b" data-cmd="setup_on">Öffnen</button><button class="b" data-cmd="setup_off">Schließen</button></div>
+    </div>
+    <div class="card" id="otaCard"><h2>Firmware-Update</h2>
+      <p class="mut" style="margin-top:0">Arduino IDE: <i>Sketch → Kompilierte Binärdatei exportieren</i>, dann die <b>MicArray.ino.bin</b> hier hochladen. Aktuell: <span id="fwV"></span></p>
+      <input type="file" id="fwFile" accept=".bin">
+      <div class="btns" style="margin-top:8px"><button class="b pri" id="fwBtn">Hochladen</button></div>
+      <div class="prog hide" id="fwProg"><b></b></div>
+    </div>
+    <div class="card"><h2>Gerät</h2>
+      <div class="btns">
+        <button class="b" data-cmd="restart">Neu starten</button>
+        <button class="b" data-cmd="sleep">Schlafen legen</button>
+        <button class="b warn" data-cmd="forget_cal" data-confirm="Gespeicherte Kalibrierung löschen? Bei der nächsten Aufnahme wird neu geklatscht.">Kalibrierung löschen</button>
+        <button class="b warn" data-cmd="factory" data-confirm="Alle Einstellungen (WLAN, Server, Passwort) zurücksetzen?">Werkseinstellungen</button>
+      </div>
+    </div>
+    <div class="card hide" id="logCard"><h2>Meldungen</h2><pre id="log"></pre></div>
+  </section>
+</main>
+
+<div class="save" id="saveBar"><div><span id="saveTxt">Ungespeicherte Änderungen</span>
+  <button class="b" id="undoBtn">Verwerfen</button><button class="b pri" id="saveBtn">Speichern</button></div></div>
+<div id="toast"></div>
+
+<script src="qr.js"></script>
+<script>
+"use strict";
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const ON_DEVICE = false; // wird beim Einbau ins Gerät auf true gesetzt (tools/build_ui.py)
+const MODE = location.search.includes('http') ? 'http' : location.search.includes('serial') ? 'serial' : ON_DEVICE ? 'http' : 'serial';
+let ST = {}, INFO = {}, CFG = {}, dirty = false, tab = 'status';
+
+function toast(t, err) { const e = $('#toast'); e.textContent = t; e.className = 'show' + (err ? ' err' : ''); clearTimeout(e._t); e._t = setTimeout(() => e.className = '', 3500); }
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------------- Verbindung: HTTP (vom Gerät) oder USB (Web Serial) ----------------
+async function http(path, opts) {
+  const r = await fetch(path, opts);
+  let j; try { j = await r.json(); } catch (e) { j = { ok: false, error: 'HTTP ' + r.status }; }
+  if (!r.ok && j.ok === undefined) j.ok = false;
+  return j;
+}
+const SER = {
+  port: null, writer: null, q: {}, buf: '',
+  async connect() {
+    if (!('serial' in navigator)) { toast('Dieser Browser kann kein Web Serial – bitte Chrome oder Edge am Computer', true); return; }
+    try {
+      this.port = await navigator.serial.requestPort();
+      await this.port.open({ baudRate: 115200 });
+    } catch (e) { toast('Nicht verbunden: ' + e.message, true); return; }
+    this.writer = this.port.writable.getWriter();
+    this.read();
+    await this.write('STREAM OFF\n');
+    $('#serialCard').classList.add('hide'); $('#logCard').classList.remove('hide'); $('main').classList.remove('wait');
+    toast('Verbunden'); start();
+  },
+  async write(t) { await this.writer.write(new TextEncoder().encode(t)); },
+  async close() {
+    try { this.reader && await this.reader.cancel(); } catch (e) { }
+    try { this.writer && this.writer.releaseLock(); } catch (e) { }
+    try { this.port && await this.port.close(); } catch (e) { }
+    this.port = null;
+  },
+  async read() {
+    const dec = new TextDecoder(), r = this.reader = this.port.readable.getReader();
+    try {
+      for (;;) {
+        const { value, done } = await r.read(); if (done) break;
+        this.buf += dec.decode(value, { stream: true });
+        let i; while ((i = this.buf.indexOf('\n')) >= 0) { const l = this.buf.slice(0, i).replace(/\r$/, ''); this.buf = this.buf.slice(i + 1); this.line(l); }
+      }
+    } catch (e) { } finally {
+      try { r.releaseLock(); } catch (e) { }
+      const p = this.port; this.port = null; if (p) p.close().catch(() => { });
+      $('#serialCard').classList.remove('hide'); $('main').classList.add('wait'); toast('USB-Verbindung getrennt', true);
+    }
+  },
+  line(l) {
+    if (l[0] === '@') {
+      const sp = l.indexOf(' '), tag = l.slice(1, sp < 0 ? undefined : sp);
+      let js; try { js = JSON.parse(l.slice(sp + 1)); } catch (e) { js = { ok: false, error: 'Antwort unlesbar' }; }
+      const w = (this.q[tag] || []).shift(); if (w) { clearTimeout(w.t); w.res(js); }
+    } else if (l.startsWith('#')) { const p = $('#log'); p.textContent += l + '\n'; p.scrollTop = 1e9; }
+  },
+  req(tag, arg) {
+    if (!this.port) return Promise.reject(new Error('Nicht verbunden'));
+    return new Promise((res, rej) => {
+      const w = { res }, a = (this.q[tag] = this.q[tag] || []);
+      w.t = setTimeout(() => { const i = a.indexOf(w); if (i >= 0) a.splice(i, 1); rej(new Error('Keine Antwort')); }, tag === 'scan' ? 15000 : 5000);
+      a.push(w); this.write('@' + tag + (arg ? ' ' + arg : '') + '\n');
+    });
+  }
+};
+const API = {
+  status: () => MODE === 'http' ? http('api/status') : SER.req('status'),
+  info: () => MODE === 'http' ? http('api/info') : SER.req('info'),
+  settings: () => MODE === 'http' ? http('api/settings') : SER.req('settings'),
+  save: p => MODE === 'http' ? http('api/settings', { method: 'POST', body: p }) : SER.req('set', p.toString()),
+  cmd: c => MODE === 'http' ? http('api/cmd', { method: 'POST', body: new URLSearchParams({ c }) }) : SER.req('cmd', c),
+  scan: () => MODE === 'http' ? http('api/scan') : SER.req('scan'),
+  files: () => http('api/files'),
+  del: f => http('api/del', { method: 'POST', body: new URLSearchParams({ f }) })
+};
+
+// ---------------- Anzeige ----------------
+const pct = mv => { const t = [[3300, 0], [3600, 10], [3700, 35], [3800, 60], [3900, 75], [4000, 85], [4100, 95], [4200, 100]];
+  if (mv <= t[0][0]) return 0; for (let i = 1; i < t.length; i++) if (mv <= t[i][0]) return Math.round(t[i - 1][1] + (t[i][1] - t[i - 1][1]) * (mv - t[i - 1][0]) / (t[i][0] - t[i - 1][0])); return 100; };
+const rows = a => a.filter(Boolean).map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('');
+const dur = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; };
+const mb = m => m >= 1024 ? (m / 1024).toFixed(1) + ' GB' : m + ' MB';
+
+function render() {
+  const s = ST;
+  $('#dev').textContent = s.device || ''; $('#title').firstChild.textContent = (s.name || 'MicArray') + ' ';
+  document.title = s.name || s.device || 'MicArray';
+  $('#lOn').classList.toggle('on', true);
+  $('#lRec').classList.toggle('on', !!s.rec); $('#lRec').classList.toggle('pulse', s.rec && !(s.cal && s.cal.ok));
+  $('#lCloud').classList.toggle('on', !!s.cloud);
+  const rb = $('#recBtn'); rb.textContent = s.rec ? 'Aufnahme beenden' : 'Aufnahme starten'; rb.className = 'b big ' + (s.rec ? 'rec' : 'pri');
+  $('#calHint').classList.toggle('hide', !(s.rec && s.cal && !s.cal.ok));
+  const l = s.level ?? -120; $('#lvl').textContent = s.rec ? l.toFixed(0) + ' dBFS' : '–';
+  $('#lvlBar').style.width = (s.rec ? Math.max(0, Math.min(100, (l + 90) / 90 * 100)) : 0) + '%';
+  $('#setupBanner').classList.toggle('hide', !s.setup); $('#hostHint').textContent = 'http://' + (s.wifi ? s.wifi.host : '');
+  $('#sDev').innerHTML = rows([
+    ['Akku', s.batt_mv ? `${pct(s.batt_mv)} % <span class="mut">(${(s.batt_mv / 1000).toFixed(2)} V)</span>${s.usb ? ' · lädt über USB' : ''}` : (s.usb ? 'USB' : '–')],
+    ['Aufnahme', s.rec ? `läuft <span class="mut">${esc((s.file || '').replace('/rec/', ''))}</span>` : 'aus'],
+    s.sd && s.sd.fitted === false ? ['Speicher', 'keine SD-Karte verbaut – Aufnahmen gehen an den Server'] : ['SD-Karte', s.sd ? (s.sd.ok ? `${mb(s.sd.free_mb)} frei von ${mb(s.sd.total_mb)}${s.sd.on ? '' : ' · <span style="color:var(--warn)">Speichern aus</span>'}` : 'keine Karte') : '–'],
+    ['Läuft seit', s.uptime != null ? dur(s.uptime) : '–'], ['Firmware', s.fw || '–']]);
+  const w = s.wifi || {};
+  $('#sNet').innerHTML = rows([
+    ['WLAN', w.up ? `${esc(w.ssid)} <span class="mut">${w.rssi} dBm · ${w.ip}</span>` : '<span class="mut">nicht verbunden</span>'],
+    w.up && ['Adresse', `<a href="http://${w.host}">${w.host}</a>`],
+    ['Server', s.ws_enable ? (s.cloud ? '<b style="color:var(--grn)">verbunden</b>' : '<span class="mut">nicht verbunden</span>') + `<br><span class="mut">${esc(s.ws_url)}</span>` : 'aus'],
+    ['Bluetooth', s.ble ? (s.ble_linked ? 'Empfänger verbunden' : 'bereit') : 'aus'],
+    s.setup && ['Einrichtungs-WLAN', `offen: ${esc(s.ap)}`]]);
+  const c = s.cal || {};
+  $('#sCal').innerHTML = rows([
+    ['Zustand', c.ok ? (c.src === 'klatscher' ? 'kalibriert (Klatscher)' : 'gespeicherte Werte') : 'noch nicht kalibriert'],
+    c.ok && ['I2S-Versatz', c.offset + ' Samples'],
+    c.ok && ['Pegelabgleich', (c.trim || []).map((v, i) => `${i + 1}: ${v > 0 ? '+' : ''}${v.toFixed(1)}`).join(' · ') + ' dB'],
+    c.ok && c.src === 'klatscher' && ['Klatscher', c.tilt < 0.1 ? 'mittig' : `${Math.round(Math.asin(Math.min(1, c.tilt)) * 57.3)}° daneben`],
+    c.ok && c.src === 'klatscher' && ['Raum davor', c.noise.toFixed(0) + ' dBFS']]);
+  const fitted = !s.sd || s.sd.fitted !== false;
+  $('#form').sd.closest('.sw').classList.toggle('hide', !fitted);
+  $('nav button[data-t=files]').classList.toggle('hide', !fitted);
+  $('#apText').textContent = `WLAN „${s.ap || ''}“, Code ${INFO.setup_code || '…'}. Öffnet sich auch, wenn das Gerät 3 s auf dem Kopf liegt. Schließt sich nach 15 min ohne Zugriff.`;
+}
+
+async function poll() {
+  try { ST = await API.status(); render(); } catch (e) { }
+}
+function fillForm() {
+  const f = $('#form');
+  for (const el of f.elements) {
+    if (!el.name || !(el.name in CFG)) continue;
+    if (el.type === 'checkbox') el.checked = !!CFG[el.name]; else el.value = CFG[el.name];
+  }
+  f.wifi_pass.value = ''; f.admin_pass.value = '';
+  f.wifi_pass.placeholder = CFG.wifi_pass_set ? 'unverändert lassen' : '';
+  $('#wpHint').textContent = CFG.wifi_pass_set ? '(gespeichert)' : '';
+  $('#apHint').textContent = CFG.admin_pass_set ? '(eigenes gesetzt)' : '(bisher: Einrichtungscode)';
+  ranges(); setDirty(false);
+}
+function ranges() {
+  const f = $('#form'), i = +f.idle_min.value;
+  $('#idleV').textContent = i ? i + ' min' : 'nie';
+  $('#tapV').textContent = +f.tap.value <= 6 ? '(leicht)' : +f.tap.value >= 14 ? '(kräftig)' : '(mittel)';
+  $('#ledV').textContent = Math.round(f.led.value / 2.55) + ' %';
+  $('#obV').textContent = Math.round(f.onboard_bright.value / 2.55) + ' %';
+}
+function setDirty(d) { dirty = d; $('#saveBar').style.display = d ? 'block' : 'none'; }
+
+async function loadSettings() { try { CFG = await API.settings(); fillForm(); } catch (e) { toast(e.message, true); } }
+async function save() {
+  const f = $('#form'), p = new URLSearchParams();
+  for (const el of f.elements) {
+    if (!el.name) continue;
+    if (el.type === 'checkbox') p.append(el.name, el.checked ? '1' : '0');
+    else if (el.type === 'password') { if (el.value) p.append(el.name, el.value); }
+    else p.append(el.name, el.value.trim());
+  }
+  $('#saveBtn').disabled = true;
+  try {
+    const r = await API.save(p);
+    if (!r.ok) { toast(`Nicht gespeichert: Wert bei „${r.key || '?'}“ ungültig`, true); return; }
+    setDirty(false);
+    if (r.restart) {
+      toast('Gespeichert – Gerät startet neu …');
+      if (MODE === 'http' && ST.setup) setTimeout(() => toast('Mit deinem WLAN verbinden und http://' + (ST.wifi ? ST.wifi.host : '') + ' öffnen'), 4000);
+      setTimeout(() => { loadSettings(); poll(); }, 9000);
+    } else { toast('Gespeichert'); loadSettings(); API.info().then(i => { INFO = i; label(); }).catch(() => { }); }
+  } catch (e) { toast(e.message, true); } finally { $('#saveBtn').disabled = false; }
+}
+
+async function scan() {
+  const b = $('#scanBtn'); b.disabled = true; b.textContent = 'Suche …';
+  try {
+    const n = await API.scan();
+    $('#nets').innerHTML = n.length ? n.map(x => `<button type="button" class="b" data-ssid="${esc(x.ssid)}"><span>${esc(x.ssid)}${x.open ? ' <span class="mut">(offen)</span>' : ''}</span><span class="mut">${x.rssi} dBm</span></button>`).join('') : '<span class="mut">Keine Netze gefunden</span>';
+  } catch (e) { toast(e.message, true); } finally { b.disabled = false; b.textContent = 'Netze suchen'; }
+}
+
+async function cmd(c, btn) {
+  if (btn && btn.dataset.confirm && !confirm(btn.dataset.confirm)) return;
+  try { const r = await API.cmd(c); toast(r.ok ? r.msg : r.error, !r.ok); setTimeout(poll, 400); } catch (e) { toast(e.message, true); }
+}
+
+async function loadFiles() {
+  if (MODE !== 'http') { $('#filesInfo').textContent = 'Aufnahmen herunterladen geht nur über WLAN. Über USB: SD-Karte entnehmen.'; $('#files').innerHTML = ''; return; }
+  const r = await API.files();
+  if (!r.sd) { $('#filesInfo').textContent = 'Keine SD-Karte eingesteckt.'; $('#files').innerHTML = ''; return; }
+  const fl = (r.files || []).filter(f => f.name.endsWith('.wav')).sort((a, b) => b.time - a.time || (a.name < b.name ? 1 : -1));
+  $('#filesInfo').textContent = `${fl.length} Aufnahmen · ${mb(r.free_mb)} frei von ${mb(r.total_mb)}. 1 Stunde (4 Kanäle) ≈ 460 MB.`;
+  $('#files').innerHTML = fl.map(f => {
+    const open = f.name === r.open, d = f.time > 1.6e9 ? new Date(f.time * 1000).toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    const len = Math.round(Math.max(0, f.size - 44) / (16000 * 4 * 2));
+    return `<tr><td class="n">${esc(f.name)}<br><span class="mut">${d} · ${dur(len)} · ${mb(Math.max(1, Math.round(f.size / 1048576)))}</span></td>
+      <td class="a">${open ? '<span class="mut">läuft</span>' : `<a class="b" href="dl?f=${encodeURIComponent(f.name)}" download>Laden</a> <button class="b warn" data-del="${esc(f.name)}">Löschen</button>`}</td></tr>`;
+  }).join('') || '<tr><td class="mut">Noch keine Aufnahmen</td></tr>';
+}
+
+function upload() {
+  const f = $('#fwFile').files[0]; if (!f) { toast('Erst eine .bin-Datei auswählen', true); return; }
+  const x = new XMLHttpRequest(), fd = new FormData(), pr = $('#fwProg');
+  fd.append('firmware', f, f.name); pr.classList.remove('hide');
+  x.upload.onprogress = e => pr.firstChild.style.width = (e.loaded / e.total * 100) + '%';
+  x.onload = () => { let r = {}; try { r = JSON.parse(x.responseText); } catch (e) { }
+    toast(r.ok ? 'Update fertig – Neustart' : 'Update fehlgeschlagen: ' + (r.error || x.status), !r.ok); if (r.ok) setTimeout(() => location.reload(), 12000); };
+  x.onerror = () => toast('Upload abgebrochen', true);
+  x.open('POST', 'update'); x.send(fd);
+}
+
+function label() {
+  $('#lbName').textContent = INFO.name || INFO.device || 'MicArray';
+  $('#lbSsid').textContent = INFO.ap_ssid || ''; $('#lbCode').textContent = INFO.setup_code || '';
+  $('#fwV').textContent = INFO.fw || '';
+  if (window.qrcode && INFO.ap_ssid) {
+    const q = qrcode(0, 'M'); q.addData(`WIFI:T:WPA;S:${INFO.ap_ssid};P:${INFO.setup_code};;`); q.make();
+    $('#qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  }
+}
+
+function show(t) {
+  tab = t; $$('nav button').forEach(b => b.classList.toggle('act', b.dataset.t === t));
+  $$('main section').forEach(s => s.classList.toggle('hide', s.id !== 't-' + t));
+  $('#saveBar').style.display = (t === 'settings' && dirty) ? 'block' : 'none';
+  if (t === 'files') loadFiles().catch(e => toast(e.message, true));
+}
+
+async function start() {
+  try { INFO = await API.info(); label(); } catch (e) { }
+  await poll(); loadSettings();
+}
+
+// ---------------- Ereignisse ----------------
+$('#tabs').onclick = e => { if (e.target.dataset.t) show(e.target.dataset.t); };
+$('#recBtn').onclick = () => cmd(ST.rec ? 'rec_off' : 'rec_on');
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-cmd]'); if (b) cmd(b.dataset.cmd, b);
+  const n = e.target.closest('[data-ssid]'); if (n) { $('#form').wifi_ssid.value = n.dataset.ssid; $('#form').wifi_pass.focus(); setDirty(true); }
+  const d = e.target.closest('[data-del]'); if (d && confirm(`„${d.dataset.del}“ löschen?`)) API.del(d.dataset.del).then(r => { toast(r.ok ? 'Gelöscht' : r.error, !r.ok); loadFiles(); });
+});
+$('#form').addEventListener('input', () => { ranges(); setDirty(true); });
+$('#form').addEventListener('submit', e => { e.preventDefault(); save(); });
+$('#saveBtn').onclick = save; $('#undoBtn').onclick = fillForm;
+$('#scanBtn').onclick = scan; $('#fwBtn').onclick = upload;
+$('#serBtn').onclick = () => SER.connect();
+
+async function toBootloader() {
+  if (!('serial' in navigator)) { toast('Dieser Browser kann kein Web Serial – bitte Chrome oder Edge', true); return; }
+  try {
+    if (SER.port) { await SER.write('BOOTLOADER\n'); }
+    else {
+      const p = await navigator.serial.requestPort(); await p.open({ baudRate: 115200 });
+      const w = p.writable.getWriter(); await w.write(new TextEncoder().encode('BOOTLOADER\n')); w.releaseLock();
+      setTimeout(() => p.close().catch(() => { }), 300);
+    }
+    toast('Gerät startet im Flash-Modus – jetzt „Installieren“');
+  } catch (e) { toast('Nicht verbunden: ' + e.message, true); }
+}
+async function setupFlash() {
+  $('#flashCard').classList.remove('hide');
+  $('#bootBtn').onclick = toBootloader;
+  let ok = false;
+  try { ok = (await fetch('firmware/MicArray.ino.bin', { method: 'HEAD', cache: 'no-store' })).ok; } catch (e) { }
+  if (!ok) { $('#noFw').classList.remove('hide'); return; }
+  $('#ewt').classList.remove('hide');
+  $('#ewt').addEventListener('click', () => SER.close(), true);   // Port freigeben, bevor das Installieren ihn öffnet
+  import('https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module').catch(() => toast('ESP Web Tools nicht geladen (offline?)', true));
+}
+
+if (MODE === 'serial') {
+  $('#serialCard').classList.remove('hide'); $('main').classList.add('wait'); setupFlash();
+  $('#otaCard').classList.add('hide');
+} else start();
+setInterval(() => { if (MODE === 'http' || SER.port) poll(); }, 2000);
+</script>
+</body>
+</html>

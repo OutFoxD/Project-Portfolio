@@ -1,0 +1,70 @@
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+
+// ---------------------------------------------------------------------
+//  Gemeinsamer Zustand aller Module
+// ---------------------------------------------------------------------
+struct SharedState {
+  volatile bool     active      = false;  // Gerät an (blaue LED)
+  volatile bool     recording   = false;  // Aufnahme läuft (rote LED pulsiert)
+  volatile bool     cloud       = false;  // WebSocket verbunden (grüne LED)
+  volatile bool     bleLinked   = false;  // BLE-Empfänger hat Audio abonniert
+  volatile bool     usbStream   = false;  // PC liest Audio über USB
+  volatile bool     vbus        = false;  // USB-Spannung da
+  volatile bool     sdOk        = false;
+  volatile bool     setupMode   = false;  // Einrichtungs-WLAN offen (blaue LED blinkt)
+  volatile bool     wifiUp      = false;  // mit dem WLAN verbunden
+  volatile uint16_t battMv      = 0;
+  volatile uint32_t lastActivityMs = 0;   // Sprache, Bewegung oder Befehl
+  volatile uint32_t sessionId   = 0;      // zählt jede Aufnahme hoch
+  volatile uint64_t recStartFrame = 0;    // Position im AudioLog beim Start der Aufnahme
+  volatile uint64_t recStopFrame  = 0;    // … und beim Ende
+  char              fileName[48] = "";
+  // Klatsch-Kalibrierung
+  volatile bool     calibrated  = false;  // gilt bis zum nächsten Schlafen
+  volatile int16_t  calOffset   = 0;      // I2S1 (Mic 2/4) gegenüber I2S0 (Mic 1/3) in Samples
+  float             calTrimDb[NUM_CH] = {};
+  float             calTilt     = 0;      // wie weit neben der Mitte geklatscht wurde (0 = genau mittig)
+  float             noiseDbfs   = 0;      // Raum vor dem Klatscher
+  char              calSource[16] = "";   // "klatscher" oder "gespeichert"
+  volatile uint32_t calSeq      = 0;      // zählt hoch bei jeder neuen Kalibrierung
+};
+extern SharedState G;
+
+// Wünsche an die Hauptschleife (thread-sicher über Flags)
+void requestRecording(bool on, const char* source);
+void requestSleep(const char* source);
+void requestRestart(const char* source);     // sauber beenden (WAV schließen) und neu starten
+void requestSetupMode(bool on, const char* source);
+void requestRecalibration(const char* source); // beim nächsten Klatscher neu kalibrieren
+void requestBootloader(const char* source);    // Neustart in den Flash-Modus (für das Web-Tool)
+void noteActivity();
+
+// Log-Ausgabe über USB (wird unterdrückt, solange Audio über USB läuft)
+void dlog(const char* fmt, ...);
+
+// Eindeutiger Gerätename (DEVICE_NAME + Teil der MAC-Adresse)
+const char* deviceId();
+uint32_t bootId();          // Zufallszahl je Start – Aufnahme-Nummern beginnen nach dem Aufwachen wieder bei 1
+
+// Kurzer Status als JSON (für WebSocket/BLE/USB)
+size_t statusJson(char* out, size_t len);
+size_t calibrationJson(char* out, size_t len);   // Ergebnis der Klatsch-Kalibrierung
+
+// Gemeinsamer Paketkopf für WebSocket, USB und BLE (16 Byte, little endian)
+//  magic "MA3A" (Formatkennung, bleibt auch bei 4 Kanälen) | seq u32 | frameIndex u32 | frames u16 | channels u8 | format u8
+//  format 0 = PCM 16 bit interleaved, 1 = IMA-ADPCM (je Kanal: s16 pred, u8 index, u8 0, Nibbles)
+struct __attribute__((packed)) PacketHeader {
+  char     magic[4];
+  uint32_t seq;
+  uint32_t frameIndex;
+  uint16_t frames;
+  uint8_t  channels;
+  uint8_t  format;
+};
+static_assert(sizeof(PacketHeader) == 16, "Header muss 16 Byte haben");
+inline void fillHeader(PacketHeader& h, uint32_t seq, uint32_t frameIndex, uint16_t frames, uint8_t fmt) {
+  h.magic[0] = 'M'; h.magic[1] = 'A'; h.magic[2] = '3'; h.magic[3] = 'A';
+  h.seq = seq; h.frameIndex = frameIndex; h.frames = frames; h.channels = NUM_CH; h.format = fmt;
+}

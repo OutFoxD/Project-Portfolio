@@ -1,0 +1,88 @@
+#pragma once
+// =====================================================================
+//  MicArray – Grundeinstellungen
+//  Fest eingebaut: alles zur Hardware (Mics, Pins, Audio).
+//  Voreinstellungen (WLAN, Server, LEDs, Abschalten …) werden beim ersten Start
+//  übernommen und lassen sich danach im Web-Interface ändern (gespeichert im Flash).
+// =====================================================================
+
+#define FW_VERSION         "2.0"
+#define DEVICE_NAME        "MicArray"        // Gerätekennung = DEVICE_NAME + 4 Stellen der MAC
+
+// ---------- Voreinstellungen (im Web-Interface änderbar) ----------
+#define WIFI_SSID          ""                 // leer = beim ersten Start Einrichtungs-WLAN öffnen
+#define WIFI_PASS          ""
+#define WS_URL             "ws://192.168.1.50:8765/audio"   // Rechner/Server mit empfaenger.py ws
+#define TZ_INFO            "CET-1CEST,M3.5.0,M10.5.0/3"     // Zeitzone Wien
+
+// ---------- microSD (optional) ----------
+#define SD_ENABLE          0          // 1 = microSD-Modul an GPIO39–42 verbaut (siehe README). Ohne Karte landen
+                                      // Aufnahmen nur auf dem Server (WLAN) bzw. per USB/BLE beim Empfänger.
+
+// ---------- Funk ----------
+#define WIFI_ENABLE        1
+#define BLE_ENABLE         1          // 0 = Bluetooth gar nicht einbauen (spart Flash/RAM)
+#define WEB_ENABLE         1          // Web-Interface
+#define SETUP_AP_TIMEOUT_MIN 15       // Einrichtungs-WLAN schließt sich nach 15 min ohne Zugriff
+#define SETUP_FLIP_S       3          // Gerät so lange auf den Kopf legen -> Einrichtungs-WLAN
+
+// ---------- Audio ----------
+#define SAMPLE_RATE        16000      // 16000 reicht für Transkription; 48000 für feinere Richtung
+#define NUM_CH             4
+#define GAIN_SHIFT         13         // 32-bit -> 16-bit. 13 = +18 dB: 0 dBFS = 102 dB SPL (kein Clipping
+                                      // bei Lachen/Husten nah am Gerät). Raum 35 dBA landet bei ~-67 dBFS.
+                                      // Auf -12..-6 dBFS normalisiert wird erst auf dem Server.
+#define HPF_HZ             100.0f     // Hochpass: Brummen, Lüftung, Tischklopfen raus (Sprache ab ~100 Hz)
+#define MIC_TRIM_DB        {0.0f, 0.0f, 0.0f, 0.0f}   // fester Abgleich je Mic (zusätzlich zur Kalibrierung)
+#define BLOCK_FRAMES       320        // 20 ms bei 16 kHz
+#define AUDIO_LOG_SECONDS  45         // Puffer im PSRAM: so lange darf das WLAN weg sein, ohne dass Audio fehlt
+                                      // (4 Kanäle: 45 s = 5,8 MB von 8 MB PSRAM)
+
+// ---------- Mikrofone ----------
+// Lage wie im Gehäuse v4: Quadrat, Mic 1 bei 45°, gegen den Uhrzeigersinn (von oben gesehen).
+// Verdrahtung übers Kreuz: I2S0 (GPIO6) = Mic 1 (L/R=GND) + Mic 3 (L/R=3V3)
+//                          I2S1 (GPIO7) = Mic 2 (L/R=GND) + Mic 4 (L/R=3V3)
+// So misst jeder I2S-Block eine Diagonale. Die Kanäle im Audio sind trotzdem Mic 1, 2, 3, 4.
+#define MIC_ANGLES_DEG     {45.0f, 135.0f, 225.0f, 315.0f}
+#define MIC_RADIUS_M       0.050f
+#define MIC_BUS            {0, 1, 0, 1}   // I2S-Block je Mic
+#define MIC_SLOT           {0, 0, 1, 1}   // 0 = linker Kanal (L/R=GND), 1 = rechter (L/R=3V3)
+
+// ---------- Klatsch-Kalibrierung ----------
+#define CAL_TIMEOUT_S      20         // ohne Klatscher: danach gespeicherte Werte nehmen (0 = ewig warten)
+#define CAL_CLAP_MIN_DBFS  -20.0f     // so laut muss der Klatscher mindestens sein
+#define CAL_MAX_LAG        40         // größter erlaubter Versatz in Samples
+#define CAL_MAX_TRIM_DB    6.0f       // größter erlaubter Pegelunterschied zwischen den Mics
+#define CAL_FIT_TOL        0.35f      // die 4 Schätzungen des I2S-Versatzes dürfen so weit streuen (Samples)
+#define CAL_INT_TOL        0.3f       // ... und ihr Mittel muss so nah an einer ganzen Zahl liegen
+#define CAL_MAX_TILT       0.30f      // Hand höchstens ~17° neben der Senkrechten über der Mitte
+#define CAL_WIN            1280       // Analysefenster in Samples (80 ms bei 16 kHz)
+#define CAL_FADE_MS        1500       // rote LED: vom Pulsieren weich auf Dauerlicht
+
+// ---------- Aufnahme / Abschalten (Voreinstellungen) ----------
+#define CAL_ENABLE         1          // bei der ersten Aufnahme nach dem Aufwachen auf Klatscher warten
+#define INACTIVITY_MIN     5          // so lange Stille + keine Bewegung -> aus (0 = nie)
+#define VAD_MARGIN_DB      8.0f       // Sprache = so viel dB über dem Grundrauschen
+#define VAD_MIN_DBFS       -58.0f     // darunter gilt alles als Stille
+#define TAP_GUARD_MS       2000       // nach dem Aufwachen Doppeltipps kurz ignorieren
+#define START_REC_ON_USB   0          // 1 = auch beim Einstecken von USB sofort aufnehmen
+
+// ---------- BMI160 ----------
+#define TAP_THRESHOLD      8          // x 62,5 mg (Messbereich ±2 g). Größer = fester tippen (Web-Interface)
+#define MOTION_THRESHOLD   20         // x 3,9 mg für "Gerät wird bewegt"
+
+// ---------- LEDs (3x WS2812 in Reihe) ----------
+#define LED_COUNT          3
+#define LED_IDX_ACTIVE     0          // links  – blau  – Gerät an (blinkt im Einrichtungsmodus)
+#define LED_IDX_REC        1          // Mitte  – rot   – Aufnahme (pulsiert)
+#define LED_IDX_CLOUD      2          // rechts – grün  – WebSocket verbunden
+#define LED_BRIGHTNESS     60         // 0..255 (Web-Interface)
+// Eingebaute RGB-LED fürs Prototyping: zeigt dieselben Zustände gemischt auf einer LED
+//   Rot = Aufnahme (pulsiert bis zur Kalibrierung), Grün = Cloud, Blau = an  (alle drei -> weiß)
+#define ONBOARD_LED_ENABLE      1     // 0 = Code für die Board-LED gar nicht einbauen
+#define ONBOARD_LED_BRIGHTNESS  25    // 0..255, die Board-LED ist sehr hell (Web-Interface)
+
+// ---------- Akku ----------
+#define BATT_DIVIDER       2.0f       // R4/R5 = 100k/100k
+#define BATT_CUTOFF_MV     3350       // darunter: Aufnahme beenden und schlafen
+#define VBUS_RECHECK_S     30         // im Schlaf mit USB-Strom: alle 30 s prüfen, ob abgesteckt

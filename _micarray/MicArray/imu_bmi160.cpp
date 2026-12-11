@@ -1,0 +1,94 @@
+#include <Arduino.h>
+#include <Wire.h>
+#include "imu_bmi160.h"
+#include "pins.h"
+#include "config.h"
+#include "shared.h"
+#include "settings.h"
+
+// Register (BMI160-Datenblatt)
+static const uint8_t ADDR          = 0x68;   // SAO an GND
+static const uint8_t R_CHIP_ID     = 0x00;   // = 0xD1
+static const uint8_t R_ACC_X       = 0x12;   // 6 Byte: x, y, z (int16, little endian)
+static const uint8_t R_INT_STATUS0 = 0x1C;   // bit2 anymotion, bit4 double tap
+static const uint8_t R_ACC_CONF    = 0x40;
+static const uint8_t R_ACC_RANGE   = 0x41;
+static const uint8_t R_INT_EN0     = 0x50;
+static const uint8_t R_INT_OUT     = 0x53;
+static const uint8_t R_INT_LATCH   = 0x54;
+static const uint8_t R_INT_MAP0    = 0x55;
+static const uint8_t R_INT_MOTION0 = 0x5F;
+static const uint8_t R_INT_MOTION1 = 0x60;
+static const uint8_t R_INT_TAP0    = 0x63;
+static const uint8_t R_INT_TAP1    = 0x64;
+static const uint8_t R_CMD         = 0x7E;
+
+static bool wr(uint8_t reg, uint8_t val) {
+  Wire.beginTransmission(ADDR);
+  Wire.write(reg); Wire.write(val);
+  return Wire.endTransmission() == 0;
+}
+static uint8_t rd(uint8_t reg) {
+  Wire.beginTransmission(ADDR);
+  Wire.write(reg);
+  Wire.endTransmission(false);
+  Wire.requestFrom((int)ADDR, 1);
+  return Wire.available() ? Wire.read() : 0xFF;
+}
+
+void imuClearLatch() { wr(R_CMD, 0xB1); }   // int_reset
+
+bool imuBegin(bool coldStart) {
+  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
+  pinMode(PIN_IMU_INT, INPUT);
+  uint8_t id = rd(R_CHIP_ID);
+  if (id != 0xD1) { dlog("# BMI160 nicht gefunden (ID 0x%02X)\n", id); return false; }
+  if (!coldStart) { imuClearLatch(); return true; }   // nach dem Aufwachen läuft er schon richtig
+
+  wr(R_CMD, 0xB6); delay(60);                  // Soft-Reset
+  wr(R_CMD, 0x11); delay(10);                  // Beschleunigung: normal mode (Gyro bleibt aus)
+  wr(R_ACC_CONF, 0x29);                        // 200 Hz, normaler Filter (nötig für Tipp-Erkennung)
+  wr(R_ACC_RANGE, 0x03);                       // ±2 g
+  wr(R_INT_TAP0, 0x04);                        // Doppeltipp-Fenster 250 ms, quiet 30 ms, shock 50 ms
+  wr(R_INT_TAP1, S.tap & 0x1F);                // Schwelle (Web-Interface)
+  wr(R_INT_MOTION0, 0x01);                     // Bewegung: 2 Messungen in Folge
+  wr(R_INT_MOTION1, MOTION_THRESHOLD);         // Bewegung: Schwelle
+  wr(R_INT_OUT, 0x0A);                         // INT1: an, push-pull, high-aktiv, Pegel
+  wr(R_INT_LATCH, 0x0F);                       // gespeichert, bis int_reset
+  wr(R_INT_MAP0, 0x10);                        // nur Doppeltipp auf INT1 (= Weckleitung)
+  imuSetAwake(true);
+  imuClearLatch();
+  return true;
+}
+
+void imuSetAwake(bool awake) {
+  // Doppeltipp immer, Bewegung nur im Wachzustand (setzt dann nur das Status-Bit)
+  wr(R_INT_EN0, awake ? (0x10 | 0x07) : 0x10);
+}
+
+ImuEvents imuPoll() {
+  ImuEvents e{false, false};
+  uint8_t s = rd(R_INT_STATUS0);
+  if (s == 0xFF) return e;
+  e.doubleTap = s & 0x10;
+  e.motion = s & 0x04;
+  if (s & 0x14) imuClearLatch();
+  return e;
+}
+
+void imuSetTapThreshold(uint8_t th) {
+  if (th < 4) th = 4;
+  if (th > 20) th = 20;
+  wr(R_INT_TAP1, th & 0x1F);
+}
+
+bool imuUpsideDown() {
+  Wire.beginTransmission(ADDR);
+  Wire.write(R_ACC_X);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((int)ADDR, 6) != 6) return false;
+  int16_t v[3];
+  for (int i = 0; i < 3; i++) { uint8_t lo = Wire.read(), hi = Wire.read(); v[i] = (int16_t)(lo | (hi << 8)); }
+  // ±2 g: 16384 = 1 g. Auf dem Kopf: z < -0,8 g, x/y < 0,3 g
+  return v[2] < -13000 && abs(v[0]) < 5000 && abs(v[1]) < 5000;
+}

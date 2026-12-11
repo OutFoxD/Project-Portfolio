@@ -1,0 +1,86 @@
+# Keeps protofox.at/micarray on the newest MicArray firmware. The page is a web tool that flashes the
+# mic array and changes its settings over USB, straight from Chrome or Edge (Web Serial, ESP Web Tools).
+# The source lives in _micarray/ (folders starting with _ aren't published). On a change there this
+# regenerates the page from _micarray/web/ui.html, compiles the firmware with arduino-cli, puts the four
+# flash parts into micarray/firmware/, commits that to main and re-runs the Pages deploy (a push with
+# the Actions token doesn't start it on its own).
+name: Build MicArray firmware
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "_micarray/**"
+      - ".github/workflows/micarray.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write    # commit the firmware to main
+  actions: write     # start the Pages deploy
+
+concurrency:
+  group: micarray
+  cancel-in-progress: false
+
+env:
+  ESP32_CORE: "3.3.13"     # Arduino-ESP32 version the firmware is written for; try 4.x before switching
+  ESP32_INDEX: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+  FQBN: esp32:esp32:esp32s3:USBMode=default,CDCOnBoot=cdc,UploadMode=cdc,PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Restore the ESP32 core
+        uses: actions/cache@v4
+        with:
+          path: ~/.arduino15
+          key: arduino15-esp32-${{ env.ESP32_CORE }}
+
+      - name: Install the ESP32 core and libraries
+        run: |
+          arduino-cli core update-index --additional-urls "$ESP32_INDEX"
+          arduino-cli core install "esp32:esp32@$ESP32_CORE" --additional-urls "$ESP32_INDEX"
+          arduino-cli lib install "Adafruit NeoPixel" "WebSockets"
+
+      - name: Regenerate the page
+        run: python3 _micarray/tools/build_ui.py --site micarray --head _micarray/site_head.html
+
+      - name: Compile
+        run: |
+          if ! arduino-cli compile --fqbn "$FQBN" --export-binaries _micarray/MicArray > "$RUNNER_TEMP/build.log" 2>&1; then
+            cat "$RUNNER_TEMP/build.log"
+            # the first errors as annotations, so they show on the run page
+            grep -E "error|Error" "$RUNNER_TEMP/build.log" | head -10 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
+          tail -5 "$RUNNER_TEMP/build.log"
+
+      - name: Put the firmware on the page
+        run: |
+          set -e
+          B=_micarray/MicArray/build/esp32.esp32.esp32s3
+          mkdir -p micarray/firmware
+          cp "$B/MicArray.ino.bin" "$B/MicArray.ino.bootloader.bin" "$B/MicArray.ino.partitions.bin" micarray/firmware/
+          cp "$(find ~/.arduino15/packages/esp32/hardware/esp32 -name boot_app0.bin | head -1)" micarray/firmware/
+          rm -rf _micarray/MicArray/build
+          ls -l micarray/firmware
+
+      - name: Commit and redeploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          git config user.name  "micarray-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A micarray _micarray
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          VER=$(grep -o 'FW_VERSION "[^"]*"' _micarray/MicArray/config.h | cut -d'"' -f2)
+          git commit -q -m "MicArray: firmware $VER, built from ${GITHUB_SHA::7}"
+          git push origin HEAD:main
+          gh workflow run jekyll-gh-pages.yml --repo "${{ github.repository }}" --ref main
