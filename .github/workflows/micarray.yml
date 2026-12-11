@@ -9,8 +9,11 @@ name: Build MicArray firmware
 on:
   push:
     branches: ["main"]
-    paths:
-      - "_micarray/**"
+    paths:                 # only what goes into the page or the firmware
+      - "_micarray/MicArray/**"
+      - "_micarray/web/**"
+      - "_micarray/tools/**"
+      - "_micarray/site_head.html"
       - ".github/workflows/micarray.yml"
   workflow_dispatch:
 

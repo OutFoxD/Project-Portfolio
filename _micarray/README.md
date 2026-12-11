@@ -4,6 +4,10 @@ Firmware für das 4-Mikrofon-Array (Gehäuse v4) mit ESP32-S3-DevKitC-1 (N16R8),
 3× WS2812 und 2× 18650 (ohne SD-Karte). Dazu ein Empfänger für PC/Server und das **Web-Tool**: Flashen und Einstellen
 direkt im Browser über USB, ohne Treiber und ohne eigene Software (`webtool/`, Anleitung in `webtool/LIESMICH.md`).
 
+**Online:** https://protofox.at/micarray/ – gebaut aus dem Repository `OutFoxD/Project-Portfolio`, Ordner `_micarray/`.
+Eine Änderung an `_micarray/MicArray/`, `web/` oder `tools/` dort kompiliert die Firmware automatisch
+(Arduino-ESP32 3.3.13, Workflow `micarray.yml`) und stellt sie aufs Web-Tool.
+
 ## Verdrahtung der Mikrofone (neu: 4 Stück, übers Kreuz)
 
 Die Mics liegen im Quadrat, 50 mm von der Mitte. Der Pfeil oben auf dem Gehäuse zeigt auf Mic 1, von oben gesehen gegen den Uhrzeigersinn folgen Mic 2, 3, 4.
