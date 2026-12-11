@@ -37,7 +37,8 @@ jobs:
       - uses: arduino/setup-arduino-cli@v2
 
       - name: Restore the ESP32 core
-        uses: actions/cache@v4
+        id: core
+        uses: actions/cache/restore@v4
         with:
           path: ~/.arduino15
           key: arduino15-esp32-${{ env.ESP32_CORE }}
@@ -47,6 +48,14 @@ jobs:
           arduino-cli core update-index --additional-urls "$ESP32_INDEX"
           arduino-cli core install "esp32:esp32@$ESP32_CORE" --additional-urls "$ESP32_INDEX"
           arduino-cli lib install "Adafruit NeoPixel" "WebSockets"
+
+      - name: Keep the ESP32 core for the next run
+        # saved right away, so a failed compile doesn't download the 1 GB core again next time
+        if: steps.core.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.arduino15
+          key: arduino15-esp32-${{ env.ESP32_CORE }}
 
       - name: Regenerate the page
         run: python3 _micarray/tools/build_ui.py --site micarray --head _micarray/site_head.html

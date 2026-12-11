@@ -9,7 +9,11 @@
 #if BLE_ENABLE
 #include <BLEDevice.h>
 #include <BLEServer.h>
+// Arduino-ESP32 3.3+: auf dem S3 läuft die BLE-Bibliothek mit NimBLE. Dort legt die Bibliothek den
+// Abo-Deskriptor (0x2902) selbst an und meldet Abos über onSubscribe; mit Bluedroid wie früher über BLE2902.
+#if !defined(CONFIG_NIMBLE_ENABLED)
 #include <BLE2902.h>
+#endif
 
 #define SVC_UUID    "8e7f0001-4d41-4b45-9b51-4d4943415252"
 #define AUDIO_UUID  "8e7f0002-4d41-4b45-9b51-4d4943415252"
@@ -19,17 +23,32 @@
 static BLEServer* server = nullptr;
 static BLECharacteristic* chAudio = nullptr;
 static BLECharacteristic* chStatus = nullptr;
-static BLE2902* audioCccd = nullptr;
 static volatile bool connected = false;
 static volatile uint16_t connId = 0;
-
-class ServerCb : public BLEServerCallbacks {
-  void onConnect(BLEServer* s, esp_ble_gatts_cb_param_t* param) override {
-    connected = true; connId = param->connect.conn_id;
+#if defined(CONFIG_NIMBLE_ENABLED)
+static volatile bool audioSub = false;
+class AudioCb : public BLECharacteristicCallbacks {
+  void onSubscribe(BLECharacteristic*, ble_gap_conn_desc*, uint16_t subValue) override {
+    audioSub = (subValue & 1) != 0;               // Bit 0 = Benachrichtigungen an
     noteActivity();
   }
-  void onDisconnect(BLEServer* s) override {
+};
+static bool audioSubscribed() { return audioSub; }
+#else
+static BLE2902* audioCccd = nullptr;
+static bool audioSubscribed() { return audioCccd && audioCccd->getNotifications(); }
+#endif
+
+class ServerCb : public BLEServerCallbacks {
+  void onConnect(BLEServer* s) override {
+    connected = true; connId = s->getConnId();
+    noteActivity();
+  }
+  void onDisconnect(BLEServer*) override {
     connected = false; G.bleLinked = false;
+#if defined(CONFIG_NIMBLE_ENABLED)
+    audioSub = false;
+#endif
     BLEDevice::startAdvertising();
   }
 };
@@ -55,7 +74,7 @@ static void bleTask(void*) {
   AdpcmState st[NUM_CH];
   uint64_t pos = 0; uint32_t seq = 0; bool wasSending = false;
   for (;;) {
-    bool subscribed = connected && audioCccd && audioCccd->getNotifications();
+    bool subscribed = connected && audioSubscribed();
     G.bleLinked = subscribed;
     if (subscribed && G.recording) {
       // Paketgröße an die ausgehandelte MTU anpassen
@@ -92,12 +111,18 @@ void bleLinkBegin() {
   server->setCallbacks(new ServerCb());
   BLEService* svc = server->createService(SVC_UUID);
   chAudio = svc->createCharacteristic(AUDIO_UUID, BLECharacteristic::PROPERTY_NOTIFY);
+#if defined(CONFIG_NIMBLE_ENABLED)
+  chAudio->setCallbacks(new AudioCb());
+#else
   audioCccd = new BLE2902();
   chAudio->addDescriptor(audioCccd);
+#endif
   BLECharacteristic* chCmd = svc->createCharacteristic(CMD_UUID, BLECharacteristic::PROPERTY_WRITE);
   chCmd->setCallbacks(new CmdCb());
   chStatus = svc->createCharacteristic(STATUS_UUID, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
+#if !defined(CONFIG_NIMBLE_ENABLED)
   chStatus->addDescriptor(new BLE2902());
+#endif
   svc->start();
   BLEAdvertising* adv = BLEDevice::getAdvertising();
   adv->addServiceUUID(SVC_UUID);
