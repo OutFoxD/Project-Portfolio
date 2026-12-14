@@ -250,6 +250,8 @@ void setup() {
 #endif
   Serial.begin(115200);
   Serial0.begin(115200);                         // COM-Buchse: Meldungen + Befehle (ohne Audio-Strom)
+  // Gleich als Erstes: zeigt, dass die Firmware läuft – auch wenn danach etwas hängt (dann sperrt es der Wächter)
+  dlog("# MicArray %s (%s) startet …\n", FW_VERSION, healthFirmwareId());
   logGuard();
 
   if (healthMayStart(M_NVS)) {
