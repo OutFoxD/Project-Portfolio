@@ -61,7 +61,8 @@ jobs:
           key: arduino15-esp32-${{ env.ESP32_CORE }}
 
       - name: Regenerate the page
-        run: python3 _micarray/tools/build_ui.py --site micarray --head _micarray/site_head.html
+        # MICARRAY_BUILD gives every build its own download addresses (?v=commit), so no cache serves old firmware
+        run: MICARRAY_BUILD=${GITHUB_SHA::7} python3 _micarray/tools/build_ui.py --site micarray --head _micarray/site_head.html
 
       - name: Compile
         run: |

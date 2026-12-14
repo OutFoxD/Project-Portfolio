@@ -4,7 +4,7 @@ sowie die lokale USB-Seite (empfaenger/). Nach jeder Änderung an web/ui.html au
 
 Optional:  --site ORDNER [--head DATEI]   schreibt das Web-Tool zusätzlich in ORDNER (z. B. den Ordner einer
 Website) und setzt den Inhalt von DATEI (Titel, Icons, Vorschaubild …) in den <head> der Seite."""
-import argparse, gzip, json, pathlib, shutil
+import argparse, gzip, json, os, pathlib, shutil
 root = pathlib.Path(__file__).resolve().parent.parent
 ap = argparse.ArgumentParser()
 ap.add_argument("--site"); ap.add_argument("--head")
@@ -33,11 +33,16 @@ fw = (root / "MicArray/config.h").read_text()
 ver = fw.split('#define FW_VERSION')[1].split('"')[1]
 PARTS = [("MicArray.ino.bootloader.bin", 0x0), ("MicArray.ino.partitions.bin", 0x8000),
          ("boot_app0.bin", 0xE000), ("MicArray.ino.bin", 0x10000)]
-manifest = {"name": "MicArray", "version": ver, "new_install_prompt_erase": True,
-            "builds": [{"chipFamily": "ESP32-S3", "parts": [{"path": "firmware/" + n, "offset": o} for n, o in PARTS]}]}
+# MICARRAY_BUILD (Commit im Workflow): jede Version bekommt eigene Download-Adressen (?v=…), damit weder der
+# Browser noch ein CDN eine alte Firmware-Datei ausliefert
+build = os.environ.get("MICARRAY_BUILD", "").strip()
+q = "?v=" + build if build else ""
+manifest = {"name": "MicArray", "version": ver + (f" ({build})" if build else ""), "new_install_prompt_erase": True,
+            "builds": [{"chipFamily": "ESP32-S3", "parts": [{"path": "firmware/" + n + q, "offset": o} for n, o in PARTS]}]}
 def webtool(wt, head=""):
     (wt / "firmware").mkdir(parents=True, exist_ok=True)
     page = ui.replace("<title>MicArray</title>\n", "") if "<title" in head else ui   # eigener Titel im head
+    page = page.replace('manifest="manifest.json"', f'manifest="manifest.json{q}"')
     (wt / "index.html").write_text(page.replace("<!--SITE_HEAD-->", head), encoding="utf-8")
     shutil.copy(root / "web/qr.js", wt / "qr.js")
     (wt / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")

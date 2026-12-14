@@ -131,6 +131,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
         <span slot="not-allowed" class="mut">Flashen geht nur, wenn diese Seite über https läuft.</span>
       </esp-web-install-button></span>
     </div>
+    <p class="mut hide" id="fwOffer" style="margin:10px 0 0"></p>
     <p class="mut hide" id="noFw" style="margin:10px 0 0">Hier liegt noch keine Firmware (Ordner firmware/) – siehe Anleitung zum Web-Tool.</p>
   </div>
 
@@ -652,6 +653,10 @@ async function setupFlash() {
   let ok = false;
   try { ok = (await fetch('firmware/MicArray.ino.bin', { method: 'HEAD', cache: 'no-store' })).ok; } catch (e) { }
   if (!ok) { $('#noFw').classList.remove('hide'); return; }
+  try {          // welche Version liegt hier? (dieselbe Adresse wie der Installieren-Knopf)
+    const m = await (await fetch($('esp-web-install-button').getAttribute('manifest'), { cache: 'no-store' })).json();
+    $('#fwOffer').textContent = 'Hier liegt Firmware ' + m.version + '.'; $('#fwOffer').classList.remove('hide');
+  } catch (e) { }
   $('#ewt').classList.remove('hide');
   $('#ewt').addEventListener('click', () => SER.close(), true);   // Port freigeben, bevor das Installieren ihn öffnet
   import('https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module').catch(() => toast('ESP Web Tools nicht geladen (offline?)', true));
