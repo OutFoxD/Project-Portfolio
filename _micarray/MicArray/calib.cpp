@@ -14,6 +14,11 @@ static volatile bool busy = false;
 static TaskHandle_t calHandle = nullptr;
 
 float* calibBuffer(int c) { return buf[c]; }
+bool calibReady() {                       // Speicher da und Task läuft? Sonst keine Klatsch-Kalibrierung
+  if (!calHandle) return false;
+  for (int c = 0; c < NUM_CH; c++) if (!buf[c] || !dif[c]) return false;
+  return true;
+}
 bool calibBusy() { return busy; }
 
 void calibSignal(float bgRms) {
@@ -241,10 +246,13 @@ static void calTask(void*) {
   }
 }
 
-void calibBegin() {
+bool calibBegin() {
+  if (calHandle) return true;
   for (int c = 0; c < NUM_CH; c++) {
     buf[c] = (float*)ps_malloc(CAL_WIN * sizeof(float));
     dif[c] = (float*)ps_malloc(CAL_WIN * sizeof(float));
+    if (!buf[c] || !dif[c]) { dlog("# Kalibrierung: kein Speicher (PSRAM?) – ohne Klatsch-Kalibrierung\n"); return false; }
   }
   xTaskCreatePinnedToCore(calTask, "calib", 4096, nullptr, 2, &calHandle, 0);
+  return calHandle != nullptr;
 }

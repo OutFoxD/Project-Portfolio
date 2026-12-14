@@ -2,7 +2,10 @@
 #include <stdint.h>
 
 // Minimaler BMI160-Treiber: Doppeltipp (weckt über INT1) + Bewegungserkennung
-bool imuBegin(bool coldStart);  // coldStart=false nach Aufwachen: Einstellungen bleiben erhalten
+// coldStart=false nach Aufwachen: Einstellungen bleiben erhalten. Fehlt der Sensor, tun alle Funktionen nichts.
+bool imuBegin(bool coldStart, uint8_t* idOut = nullptr);
+bool imuPresent();
+bool imuBusUp();      // I2C gestartet (Diagnose kann den Bus abfragen)
 void imuSetAwake(bool awake);   // wach: Doppeltipp + Bewegung; Schlaf: nur Doppeltipp
 // Fragt die Interrupt-Flags ab und setzt sie zurück
 struct ImuEvents { bool doubleTap; bool motion; };

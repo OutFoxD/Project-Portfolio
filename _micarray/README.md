@@ -1,12 +1,13 @@
-# MicArray – Firmware & Empfänger (v2.1, 4 Mikrofone)
+# MicArray – Firmware & Empfänger (v2.3, 4 Mikrofone)
 
 Firmware für das 4-Mikrofon-Array (Gehäuse v5) mit ESP32-S3-DevKitC-1 (N16R8), 4× INMP441 / MS3625, BMI160,
 3× WS2812 und 2× 18650 (ohne SD-Karte). Dazu ein Empfänger für PC/Server und das **Web-Tool**: Flashen und Einstellen
 direkt im Browser über USB, ohne Treiber und ohne eigene Software (`webtool/`, Anleitung in `webtool/LIESMICH.md`).
 
 **Online:** https://protofox.at/micarray/ – gebaut aus dem Repository `OutFoxD/Project-Portfolio`, Ordner `_micarray/`.
-Eine Änderung an `_micarray/MicArray/`, `web/` oder `tools/` dort kompiliert die Firmware automatisch
-(Arduino-ESP32 3.3.13, Workflow `micarray.yml`) und stellt sie aufs Web-Tool.
+Eine Änderung an `_micarray/MicArray/`, `web/`, `tools/` oder `test/` dort startet den Workflow `micarray.yml`:
+erst die Tests (siehe unten), nur wenn alle bestehen wird kompiliert (Arduino-ESP32 3.3.13) und aufs Web-Tool
+gestellt. Zweige `micarray-*` laufen genauso, veröffentlichen aber nichts.
 
 ## Strom und USB (ab Gehäuse v5)
 
@@ -15,7 +16,8 @@ Eine Änderung an `_micarray/MicArray/`, `web/` oder `tools/` dort kompiliert di
   Kein Buck-Boost, kein USB-Breakout, kein separates BMS.
 - **Lötbrücke „IN-OUT“ auf dem ESP-Board offen lassen** (Werkszustand). Sonst hinge die USB-Spannung direkt am Akku.
 - Zwei Buchsen außen: **unten LADEN** (TP4056, 1 A), **oben DATEN** (native USB-Buchse des ESP: Web-Tool, Flashen,
-  USB-Audio). Die obere versorgt das Gerät, lädt den Akku aber nicht.
+  USB-Audio). Die obere versorgt das Gerät, lädt den Akku aber nicht. Ab 2.3 läuft sie als eingebaute
+  USB-Seriell-Schnittstelle des Chips: derselbe Port für Firmware und Flashen, Flashen klappt auch bei hängender Firmware.
 - GPIO 1 = Akku/2 (R4/R5), GPIO 2 = Ladegerät steckt (R2/R3 an TP4056 IN+). Einen Rechner an der oberen Buchse
   erkennt die Firmware über USB selbst.
 - **BMI160 im Deckel**, Litzen direkt anlöten: dort spürt er Fingertipps stärker als Stöße über den Tisch.
@@ -47,7 +49,9 @@ Im Audio sind die Kanäle trotzdem Mic 1, 2, 3, 4 in dieser Reihenfolge.
 | Doppeltipp im Betrieb | Aufnahme an/aus |
 | **Gerät 3 s auf den Kopf legen** | Einrichtungs-WLAN öffnet sich (blaue LED blinkt) |
 | **x min Stille und keine Bewegung** (Standard 5, im Web-Interface einstellbar) | Aufnahme sauber abschließen → Tiefschlaf |
-| Akku unter 3,45 V (ohne Ladegerät/Rechner) | Aufnahme abschließen → Tiefschlaf |
+| Akku unter 3,45 V (ohne Ladegerät/Rechner, 3 Messungen in Folge) | Aufnahme abschließen → Tiefschlaf (nur mit brauchbarer Akkumessung, nie im Modus *Prüfplatz*) |
+| Ein Bauteil fehlt oder versagt | das Gerät läuft ohne es weiter; die Diagnose sagt, was fehlt. Ohne BMI160 schläft es nie ein (ließe sich nicht wecken) |
+| Absturz beim Start eines Bauteils | beim nächsten Start wird dieses Bauteil übersprungen (**Startwächter**, siehe unten) |
 
 **LEDs** (von links, Beschriftung ON · REC · CLOUD): **blau** = Gerät an (**blinkt**: Einrichtungs-WLAN offen) · **rot pulsiert** = Aufnahme läuft, wartet auf den Kalibrier-Klatscher · **rot dauerhaft** = Aufnahme läuft, kalibriert · **grün** = Verbindung zum Server (Cloud). **Gerät finden** im Web-Interface lässt alle LEDs weiß blinken.
 
@@ -109,14 +113,43 @@ Ergebnis: `/rec/<datei>.json` neben der Aufnahme, `{"type":"calibration",…}` a
 3. Ordner `MicArray` öffnen. In `config.h` musst du nichts mehr eintragen – WLAN und Server stellst du nach dem Flashen im Web-Interface ein. (Wer will, kann `WIFI_SSID`, `WIFI_PASS` und `WS_URL` dort als Voreinstellung setzen.)
 4. **Werkzeuge**:
    - Board: **ESP32S3 Dev Module**
-   - USB Mode: **USB-OTG (TinyUSB)** · USB CDC On Boot: **Enabled** · Upload Mode: **USB-OTG CDC (TinyUSB)**
+   - USB Mode: **Hardware CDC and JTAG** · USB CDC On Boot: **Enabled** · Upload Mode: **UART0 / Hardware CDC**
    - Flash Size: **16MB** · PSRAM: **OPI PSRAM**
    - Partition Scheme: **16M Flash (3MB APP/9.9MB FATFS)**
-5. **Erstes Flashen** (oder ganz ohne IDE über das Web-Tool): BOOT halten, RESET drücken, BOOT loslassen, dann hochladen. Danach geht es über die obere USB-C-Buchse (DATEN), per WLAN aus der IDE (Port „micarray-xxxx“, Passwort = Admin-Passwort) oder als `.bin` im Web-Interface (*Sketch → Kompilierte Binärdatei exportieren*).
+5. **Flashen** über die obere USB-C-Buchse (DATEN) – ab 2.3 ohne Knöpfe, auch wenn die Firmware hängt. Kommt das Gerät von Firmware bis 2.2 (TinyUSB) oder ist die Platine leer: einmalig BOOT halten, RESET drücken, BOOT loslassen (das Web-Tool erledigt das bei Firmware bis 2.2 selbst). Außerdem per WLAN aus der IDE (Port „micarray-xxxx“, Passwort = Admin-Passwort) oder als `.bin` im Web-Interface (*Sketch → Kompilierte Binärdatei exportieren*).
 
 Wer `web/ui.html` ändert, erzeugt danach mit `python tools/build_ui.py` die Datei `MicArray/web_ui.h` und die USB-Seite neu.
 
-> Ich konnte die Firmware hier nicht gegen den echten ESP32-Core kompilieren (nur Syntax-Prüfung mit Ersatz-Headern; die Schnittstellen von WebServer, DNSServer und Preferences sind mit den Original-Headern abgeglichen). Kalibrierung, Einstellungslogik, Web-Oberfläche und Empfänger sind am PC getestet. Falls beim ersten Kompilieren Fehler auftauchen, die Meldung einfach zurückschicken.
+## Startwächter: jedes Bauteil ist optional (ab 2.3)
+
+Fehlt ein Bauteil (Mics, BMI160, LEDs, Akku-Messleitung) oder startet es nicht (Bluetooth, WLAN, PSRAM), läuft das Gerät
+ohne es weiter. Damit ein Absturz nie zur Neustart-Schleife wird:
+
+- Vor jedem Bauteil-Start merkt sich das Gerät in einem Speicher, der Neustarts übersteht (RTC), was gerade startet.
+  Stürzt es dabei ab – auch durch den Watchdog (hängt > 5 s) oder Unterspannung –, wird **genau dieses Bauteil beim
+  nächsten Start übersprungen**. Nach Unterspannung bleibt zusätzlich der Funk (WLAN, Bluetooth) einmal aus.
+- Nach **3 Abstürzen ohne 10 min stabilen Betrieb** dazwischen startet der **Sicherheitsmodus**: nur USB/COM,
+  Einstellungen und Diagnose.
+- Aufgehoben wird alles durch Strom weg, die RESET-Taste, neue Firmware, *Diagnose → Gesperrte Bauteile freigeben*
+  oder den USB-Befehl `GUARD_CLEAR`.
+- Schlafen nur, wenn das Gerät wieder aufwachen kann (BMI160 da), nie am *Prüfplatz* und nie im Sicherheitsmodus.
+  Wegen leerem Akku nur abschalten, wenn die Messung brauchbar ist (Teiler da, Wert plausibel, 3× in Folge).
+
+## Tests (laufen auf GitHub vor jedem Bauen)
+
+`test/run_all.sh` und `test/webserial/run.py` – scheitert einer, wird nichts veröffentlicht:
+
+- **Start-Simulator** (`test/hostsim/`): die ganze Firmware läuft auf dem PC (mit Address- und UB-Sanitizer), die
+  Bauteile sind nachgebaut und lassen sich abschalten oder versagen: ohne BMI160, Mics, PSRAM, Akku-Messleitung;
+  Bluetooth/WLAN scheitern, hängen oder stürzen ab; Unterspannung; hängender I²C-Bus; Absturz zur Laufzeit. Geprüft wird über
+  mehrere Starts: kein Absturz, keine Neustart-Schleife, Sperren und Sicherheitsmodus greifen, Schlafen nur mit
+  Weckquelle, Diagnose und Befehle antworten in jedem Zustand mit gültigem JSON. (Firmware 2.2 fällt hier mit genau dem
+  Bluetooth-Absturz durch, der auf dem Gerät die Schleife auslöste.)
+- **Einheiten**: Diagnose-Auswertung, Einstellungen, Klatsch-Kalibrierung (synthetische Klatscher).
+- **Web-Tool im Browser**: Verbinden, Installieren über denselben Port, Neu-Verbinden und Versionsprüfung,
+  Umstieg von TinyUSB-Firmware, Anzeige von Sperren und Sicherheitsmodus (Gerät und Installer nachgebaut).
+- Der ESP32-S3-Emulator von Espressif (QEMU) taugt dafür nicht: Er bildet den ADC nicht nach, und jede Arduino-Firmware
+  hängt dort schon in der ADC-Selbstkalibrierung von ESP-IDF, bevor der Sketch startet.
 
 ## Empfänger (PC, Raspberry Pi oder Server)
 
@@ -150,9 +183,9 @@ Der Server kann `{"cmd":"start"}`, `{"cmd":"stop"}`, `{"cmd":"sleep"}`, `{"cmd":
 
 **HTTP** (Web-Interface, Basic Auth `admin`): `GET /api/status`, `GET /api/info`, `GET|POST /api/settings`, `POST /api/cmd?c=rec_on|rec_off|recal|forget_cal|identify|sleep|restart|setup_on|setup_off|factory`, `GET /api/scan`, `GET /api/files`, `GET /dl?f=<datei>`, `POST /api/del?f=<datei>`, `POST /update`.
 
-**USB** (Textzeilen, an der USB-Buchse des ESP **und ab 2.2 auch an der COM-Buchse**, 115200 Baud): `STREAM ON`, `STREAM OFF` (Audio-Strom nur an der USB-Buchse), `REC ON`, `REC OFF`, `SLEEP`, `RESTART`, `STATUS`, `SETUP`, `CODE`, `GET`, `SET <schlüssel> <wert>`, `BOOTLOADER` (Neustart in den Flash-Modus), `DIAG` (Selbsttest als Text), `LEDTEST`, `HILFE`; für die Einstellungsseite `@status`, `@info`, `@settings`, `@set k=v&…`, `@cmd <befehl>`, `@scan`, `@diag [full]` → Antwort `@<tag> <json>`. Im WLAN: `GET /api/diag[?full=1]`.
+**USB** (Textzeilen, an der USB-Buchse des ESP **und ab 2.2 auch an der COM-Buchse**, 115200 Baud): `STREAM ON`, `STREAM OFF` (Audio-Strom nur an der USB-Buchse), `REC ON`, `REC OFF`, `SLEEP`, `RESTART`, `STATUS`, `SETUP`, `CODE`, `GET`, `SET <schlüssel> <wert>`, `BOOTLOADER` (Neustart in den Flash-Modus), `DIAG` (Selbsttest als Text), `LEDTEST`, `GUARD_CLEAR` (gesperrte Bauteile freigeben, Neustart), `HILFE`; für die Einstellungsseite `@status`, `@info`, `@settings`, `@set k=v&…`, `@cmd <befehl>`, `@scan`, `@diag [full]` → Antwort `@<tag> <json>`. Im WLAN: `GET /api/diag[?full=1]`.
 
-**Selbsttest (Tab „Diagnose“ bzw. `DIAG`):** Pegel jedes Mics live (Balken), Zustand je Mic (ok / stumm / klemmt / übersteuert / sehr leise / unplausibel / kein Takt), beide I2S-Busse, BMI160 mit Beschleunigung, I²C-Bus, LED-Test (jede LED rot/grün/blau, dann die Board-LED), Akku-/Ladegerät-Pins, PSRAM, Speicher, Grund des letzten Starts – und Hinweise, was zu prüfen ist (z. B. „Mic 3 liefert nur Nullen, Mic 1 am selben Datenpin läuft: L/R von Mic 3 muss an 3V3“). Fehlt der Takt an I2S1 (Drahtbrücken GPIO4↔15, 5↔16), läuft die Aufnahme mit Mic 1/3 weiter.
+**Selbsttest (Tab „Diagnose“ bzw. `DIAG`):** Zustand jedes Bauteils (ok / fehlt / Fehler / gesperrt / aus, mit Grund), Startwächter (letzter Absturz, gesperrte Bauteile, Sicherheitsmodus), Firmware-Kennung, Pegel jedes Mics live (Balken), Zustand je Mic (ok / stumm / klemmt / übersteuert / sehr leise / unplausibel / kein Takt), beide I2S-Busse, BMI160 mit Beschleunigung, I²C-Bus, LED-Test (jede LED rot/grün/blau, dann die Board-LED), Akku-/Ladegerät-Pins, PSRAM, Speicher, Grund des letzten Starts – und Hinweise, was zu prüfen ist (z. B. „Mic 3 liefert nur Nullen, Mic 1 am selben Datenpin läuft: L/R von Mic 3 muss an 3V3“). Fehlt der Takt an I2S1 (Drahtbrücken GPIO4↔15, 5↔16), läuft die Aufnahme mit Mic 1/3 weiter.
 
 **BLE**: Service `8e7f0001-4d41-4b45-9b51-4d4943415252` · Audio `…0002` (notify) · Befehl `…0003` (write: `REC ON`, `REC OFF`, `SLEEP`, `STATUS`) · Status `…0004` (read/notify, JSON). Der ESP32-S3 kann nur Bluetooth LE, kein klassisches Bluetooth-Audio.
 

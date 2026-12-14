@@ -70,13 +70,13 @@ class CmdCb : public BLECharacteristicCallbacks {
 
 static void bleTask(void*) {
   uint8_t pkt[520];
-  int16_t* pcm = (int16_t*)ps_malloc(BLOCK_FRAMES * NUM_CH * sizeof(int16_t));
+  int16_t* pcm = (int16_t*)bigAlloc(BLOCK_FRAMES * NUM_CH * sizeof(int16_t));
   AdpcmState st[NUM_CH];
   uint64_t pos = 0; uint32_t seq = 0; bool wasSending = false;
   for (;;) {
     bool subscribed = connected && audioSubscribed();
     G.bleLinked = subscribed;
-    if (subscribed && G.recording) {
+    if (subscribed && G.recording && pcm) {
       // Paketgröße an die ausgehandelte MTU anpassen
       uint16_t mtu = server->getPeerMTU(connId);
       int payload = std::min<int>(mtu, 517) - 3 - (int)sizeof(PacketHeader);

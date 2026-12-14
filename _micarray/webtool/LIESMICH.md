@@ -31,10 +31,15 @@ Web Serial läuft nur auf Seiten mit **https**. Am einfachsten mit GitHub Pages:
 
 1. Seite in Chrome oder Edge öffnen, Gerät an der **oberen** USB-C-Buchse (DATEN) anstecken. Schläft es, kurz doppeltippen.
 2. **Einstellen:** *Mit Gerät verbinden* → Port wählen (heißt meist „USB Serial Device“, „MicArray“ oder ähnlich, Hersteller Espressif).
-3. **Flashen:**
-   - Läuft schon MicArray-Firmware: *Flash-Modus starten* → Port wählen. Das Gerät startet neu im Flash-Modus.
-   - Erstes Mal (leere Platine oder andere Firmware): am ESP-Board **BOOT** halten, **RESET** kurz drücken, BOOT loslassen.
-   - Dann *Installieren* → Port **„USB JTAG/serial debug unit“** wählen → beim ersten Mal „Gerät löschen“ ankreuzen. Nach dem Flashen startet es neu (sonst RESET drücken).
+3. **Flashen:** *Installieren* klicken. Bist du schon verbunden, nimmt der Installer genau diesen Port – kein zweites
+   Auswahlfenster; sonst einmal den Port wählen. Beim ersten Mal „Gerät löschen“ ankreuzen. Danach verbindet sich die
+   Seite von selbst wieder und prüft an der Firmware-Kennung (wie „ELF file SHA256“ im Startprotokoll), ob wirklich die
+   neue Firmware läuft – sonst sagt sie es (z. B. wenn ein Cache noch die alte Datei geliefert hat).
+   - Ab Firmware 2.3 ist die obere Buchse dieselbe für Firmware und Flashen: Das Web-Tool startet den Flash-Modus selbst,
+     auch wenn die Firmware hängt oder ständig neu startet. Knöpfe drücken ist nicht nötig.
+   - Von Firmware bis 2.2 an der oberen Buchse: einmalig meldet sich der ESP im Flash-Modus als neuer Port
+     **„USB JTAG/serial debug unit“** – den im Fenster wählen. An der COM-Buchse geht es immer ohne Rückfrage.
+   - Leere Platine an der oberen Buchse und es klappt nicht: am ESP-Board **BOOT** halten, **RESET** kurz drücken, BOOT loslassen.
 
 Startet das Board nach dem Flashen nicht: in der Arduino IDE *Werkzeuge → Flash Mode: DIO* einstellen, neu exportieren (bzw. im Workflow `FlashMode=dio` an die FQBN hängen).
 
@@ -44,8 +49,11 @@ Ohne GitHub geht es lokal: `python empfaenger/einstellungen.py` (dann aber doch 
 
 Die Seite zeigt oben, mit welchem Port sie verbunden ist, und unter **Diagnose → Konsole**, was vom Gerät ankommt.
 
-- **„ESP im Flash-Modus (Bootloader)“**: RESET drücken, Seite neu laden, beim Verbinden den neuen Port wählen.
+- **„USB-Buchse des ESP“, keine Antwort**: Firmware hängt, ist älter als 2.3 oder der ESP ist im Flash-Modus. *Installieren* geht trotzdem; sonst RESET drücken und neu verbinden.
 - **„COM-Buchse“**: Firmware ab 2.2 antwortet auch dort. Nach RESET erscheinen in der Konsole die Startmeldungen.
 - **Gar nichts kommt an**: Läuft eine Firmware? Beim ersten Start blinkt die Board-LED blau, und das WLAN „MicArray-…“ taucht auf.
-- **Ohne Akku am Prüfplatz**: GPIO1 an GND legen, sonst kann die Firmware „Akku leer“ lesen und einschlafen (die Konsole zeigt dann „Akku leer … schlafe“).
-
+- **Roter Hinweis „übersprungen wird …“ oder „Sicherheitsmodus“**: Der Startwächter hat ein Bauteil übersprungen, das
+  beim letzten Start abstürzte (bzw. nach 3 Abstürzen alles außer USB). Ursache in *Diagnose → Konsole*, dann
+  *Diagnose → Gesperrte Bauteile freigeben* (oder Strom kurz weg).
+- **Ohne Akku oder Sensor am Prüfplatz**: *Einstellungen → Prüfplatz* einschalten – dann schläft das Gerät nie und schaltet
+  nie wegen Akku ab. (Ab 2.3 erkennt die Firmware eine offene Akku-Messleitung auch selbst und schaltet dann nicht ab.)

@@ -1,0 +1,457 @@
+// =====================================================================
+//  Start-Simulator: die ganze Firmware läuft auf dem PC, Bauteile fehlen oder versagen auf Wunsch.
+//
+//  Ein Aufruf = ein Start des Geräts. setup() und loop() laufen wie auf dem ESP, die Aufgaben (FreeRTOS)
+//  als Threads, die Zeit läuft SIM_SPEED-mal schneller. Am Ende steht eine Zeile
+//     SIM-RESULT: ran|crash|restart|sleep …
+//  Der RTC-Speicher (Startwächter) wird zwischen den Starts in SIM_RTC gerettet, die Einstellungen in SIM_NVS.
+//  Die Abläufe mit mehreren Starts stehen in run.py.
+//
+//  Umgebung:
+//   SIM_FAIL   kommagetrennt, z. B. "no_imu,ble_fail,batt:3300"   (siehe mock/*.h und unten)
+//   SIM_RESET  poweron|panic|task_wdt|brownout|sw|deepsleep|ext|usb   (Grund des Starts)
+//   SIM_WAKE   none|tap|vbus|timer                                     (nach Tiefschlaf)
+//   SIM_RUN_MS so lange (virtuell, ab Ende von setup) laufen, dann "ran"   (Standard 4000)
+//   SIM_CMDS   Befehle an die COM-Buchse, ms ab Ende von setup: "1500:@diag full|3000:GUARD_CLEAR"
+//   SIM_FW     Firmware-Kennung (ELF-SHA256), Standard 5e1f…
+// =====================================================================
+#include <Arduino.h>
+#include <Wire.h>
+#include <WiFi.h>
+#include <BLEDevice.h>
+#include <Preferences.h>
+#include <SD.h>
+#include <Update.h>
+#include <ESPmDNS.h>
+#include <ArduinoOTA.h>
+#include <esp_sleep.h>
+#include <esp_app_desc.h>
+#include <driver/i2s_std.h>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+#include <unistd.h>
+
+void setup();
+void loop();
+
+// ---------------- Einstellungen des Laufs ----------------
+static std::map<std::string, std::string> fails;
+static double SPEED = 50;
+static uint32_t runMs = 4000;
+static std::string rtcFile, nvsFile, resetName = "poweron", wakeName = "none", fwId;
+static auto t0 = std::chrono::steady_clock::now();
+static std::mutex endMx;
+static std::atomic<bool> ending{false};
+
+static const char* envOr(const char* k, const char* d) { const char* v = getenv(k); return v && *v ? v : d; }
+bool sim_fail(const char* w) { return fails.count(w) > 0; }
+long sim_param(const char* w, long d) { auto it = fails.find(w); return it == fails.end() || it->second.empty() ? d : atol(it->second.c_str()); }
+
+uint64_t sim_micros() {
+  auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+  return (uint64_t)(us * SPEED);
+}
+uint32_t sim_millis() { return (uint32_t)(sim_micros() / 1000); }
+void sim_sleep_ms(uint32_t ms) {
+  if (!ms) { std::this_thread::yield(); return; }
+  std::this_thread::sleep_for(std::chrono::microseconds((long)(ms * 1000.0 / SPEED) + 1));
+}
+
+// ---------------- RTC-Speicher ----------------
+static char rtcAnchor1 RTC_NOINIT_ATTR;                // Abschnitte gibt es so immer (auch ohne RTC-Variablen)
+static char rtcAnchor2 RTC_DATA_ATTR = 0;
+extern "C" char __start_rtcmem[], __stop_rtcmem[];      // RTC_NOINIT_ATTR: beim Einschalten Zufall
+extern "C" char __start_rtcdata[], __stop_rtcdata[];    // RTC_DATA_ATTR: beim Einschalten Anfangswerte
+__attribute__((no_sanitize_address)) static void rtcCopy(char* dst, const char* src, size_t n) {
+  for (size_t i = 0; i < n; i++) dst[i] = src[i];
+}
+static size_t rtcN1() { return __stop_rtcmem - __start_rtcmem; }
+static size_t rtcN2() { return __stop_rtcdata - __start_rtcdata; }
+static void rtcLoad() {
+  size_t n1 = rtcN1(), n2 = rtcN2();
+  std::vector<char> b(n1 + n2);
+  FILE* f = rtcFile.empty() ? nullptr : fopen(rtcFile.c_str(), "rb");
+  bool have = f && fread(b.data(), 1, n1 + n2, f) == n1 + n2;
+  if (f) fclose(f);
+  if (resetName == "poweron" || !have) {        // Einschalten: RTC-Speicher enthält Zufall, RTC_DATA die Anfangswerte
+    for (size_t i = 0; i < n1; i++) b[i] = (char)rand();
+    rtcCopy(__start_rtcmem, b.data(), n1);
+    return;
+  }
+  rtcCopy(__start_rtcmem, b.data(), n1);
+  rtcCopy(__start_rtcdata, b.data() + n1, n2);
+}
+static void rtcSave() {
+  if (rtcFile.empty()) return;
+  size_t n1 = rtcN1(), n2 = rtcN2();
+  std::vector<char> b(n1 + n2);
+  rtcCopy(b.data(), __start_rtcmem, n1);
+  rtcCopy(b.data() + n1, __start_rtcdata, n2);
+  FILE* f = fopen(rtcFile.c_str(), "wb");
+  if (f) { fwrite(b.data(), 1, n1 + n2, f); fclose(f); }
+}
+
+// ---------------- Tödliche Signale ----------------
+// Stürzt das Programm wirklich ab (Speicherfehler), darf der Lauf nicht noch als "ran" enden, während der
+// Sanitizer seinen Bericht schreibt.
+#include <signal.h>
+static std::atomic<bool> dying{false};
+static struct sigaction oldAct[32];
+static void preHandler(int sig, siginfo_t* si, void* uc) {
+  dying = true;
+  struct sigaction& o = oldAct[sig];
+  if (o.sa_flags & SA_SIGINFO) o.sa_sigaction(sig, si, uc);
+  else if (o.sa_handler != SIG_DFL && o.sa_handler != SIG_IGN) o.sa_handler(sig);
+  else { signal(sig, SIG_DFL); raise(sig); }
+}
+static void hookSignals() {
+  for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) {
+    struct sigaction a = {}; a.sa_sigaction = preHandler; a.sa_flags = SA_SIGINFO | SA_ONSTACK; sigemptyset(&a.sa_mask);
+    sigaction(sig, &a, &oldAct[sig]);
+  }
+}
+
+// ---------------- Ende eines Starts ----------------
+static const char* RESET_NAMES[] = {"unknown", "poweron", "ext", "sw", "panic", "int_wdt", "task_wdt", "wdt", "deepsleep", "brownout", "sdio", "usb"};
+static void finish(const char* line) {
+  if (dying) for (;;) pause();
+  std::lock_guard<std::mutex> l(endMx);
+  if (ending.exchange(true)) { for (;;) pause(); }
+  rtcSave();
+  fflush(stdout);
+  printf("\nSIM-RESULT: %s t=%u\n", line, sim_millis());
+  fflush(stdout);
+  _exit(0);
+}
+void sim_crash(int reason, const char* why) {
+  char b[200]; snprintf(b, sizeof(b), "crash %s (%s)", RESET_NAMES[reason], why);
+  finish(b);
+  for (;;) {}
+}
+static uint64_t sleepMask = 0; static bool sleepTimer = false;
+void sim_end(const char* how) {
+  char b[160];
+  if (!strcmp(how, "sleep")) snprintf(b, sizeof(b), "sleep wake_mask=0x%llx timer=%d", (unsigned long long)sleepMask, sleepTimer);
+  else snprintf(b, sizeof(b), "%s", how);
+  finish(b);
+  for (;;) {}
+}
+
+// ---------------- Watchdog + Laufzeit ----------------
+// Der Watchdog schlägt nur zu, wenn loop() 5 s (virtuell) UND 0,4 s echte Zeit nicht vorbeikam – ein kurz
+// ausgebremster Rechner (Test auf GitHub) löst so keinen falschen Neustart aus, ein echter Hänger schon.
+static std::atomic<bool> wdtOn{false};
+static std::atomic<uint32_t> wdtFeed{0};
+static std::atomic<int64_t> wdtFeedReal{0};
+static int64_t realMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+void sim_wdt_enable(bool on) { wdtOn = on; wdtFeed = sim_millis(); wdtFeedReal = realMs(); }
+void sim_wdt_feed() { wdtFeed = sim_millis(); wdtFeedReal = realMs(); }
+void enableLoopWDT() { sim_wdt_enable(true); }
+void disableLoopWDT() { sim_wdt_enable(false); }
+void feedLoopWDT() { sim_wdt_feed(); }
+// Ende erst, wenn alle Befehle gelesen sind und die Antwort Zeit hatte (auch auf einem langsamen Rechner)
+static std::atomic<int64_t> lastCmdReal{0};
+static std::atomic<int64_t> setupDone{-1};          // virtuelle Zeit, zu der setup() fertig war
+static bool cmdsDone();
+static void monitor() {
+  long crashAt = sim_param("crash_at", -1);
+  for (;;) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    uint32_t now = sim_millis();
+    if (wdtOn && now - wdtFeed > 5000 && realMs() - wdtFeedReal > 400) sim_crash(ESP_RST_TASK_WDT, "Watchdog: loopTask hängt");
+    if (crashAt >= 0 && now >= (uint32_t)crashAt) sim_crash(ESP_RST_PANIC, "Absturz zur Laufzeit");
+    // Laufzeit und Befehle zählen ab dem Ende von setup() – so hängt nichts davon ab, wie schnell der Rechner ist
+    if (setupDone >= 0 && now >= setupDone + runMs && cmdsDone()) sim_end("ran");
+  }
+}
+
+// ---------------- Aufgaben ----------------
+struct TaskExit {};
+struct SimTask {
+  std::string name; std::mutex m; std::condition_variable cv; uint32_t notify = 0;
+};
+static thread_local SimTask* self = nullptr;
+static SimTask loopTask{"loopTask"};
+void* sim_task_self() { return self ? self : &loopTask; }
+void* sim_task_create(void (*fn)(void*), void* arg, const char* name) {
+  SimTask* t = new SimTask(); t->name = name ? name : "?";
+  std::thread([t, fn, arg]() {
+    self = t;
+    try { fn(arg); } catch (TaskExit&) { return; }
+    char b[80]; snprintf(b, sizeof(b), "Task \"%s\" kehrte zurück", t->name.c_str());
+    sim_crash(ESP_RST_PANIC, b);                 // auf dem ESP ein Absturz
+  }).detach();
+  return t;
+}
+void sim_task_exit() { throw TaskExit{}; }
+void sim_notify_give(void* h) {
+  SimTask* t = (SimTask*)h; if (!t) return;
+  { std::lock_guard<std::mutex> l(t->m); t->notify++; } t->cv.notify_all();
+}
+uint32_t sim_notify_take(bool clear, uint32_t ticks) {
+  SimTask* t = (SimTask*)sim_task_self();
+  std::unique_lock<std::mutex> l(t->m);
+  auto ok = [&] { return t->notify > 0; };
+  if (ticks == portMAX_DELAY) t->cv.wait(l, ok);
+  else t->cv.wait_for(l, std::chrono::microseconds((long)(ticks * 1000.0 / SPEED) + 1), ok);
+  uint32_t v = t->notify;
+  if (v) t->notify = clear ? 0 : v - 1;
+  return v;
+}
+void* sim_mutex_create() { return new std::timed_mutex(); }
+bool sim_mutex_take(void* m, uint32_t ticks) {
+  auto* x = (std::timed_mutex*)m;
+  if (!x) sim_crash(ESP_RST_PANIC, "xSemaphoreTake(NULL)");     // auf dem ESP: assert -> Absturz
+  if (ticks == portMAX_DELAY) { x->lock(); return true; }
+  return x->try_lock_for(std::chrono::microseconds((long)(ticks * 1000.0 / SPEED) + 1));
+}
+void sim_mutex_give(void* m) { if (m) ((std::timed_mutex*)m)->unlock(); }
+static std::recursive_mutex critMx;
+void sim_critical(bool enter) { if (enter) critMx.lock(); else critMx.unlock(); }
+
+// ---------------- Serielle Schnittstellen ----------------
+HWCDC Serial; HardwareSerial Serial0; EspClass ESP;
+static std::mutex outMx;
+void sim_out(int port, const char* s, size_t n) {
+  if (port == 1 && !getenv("SIM_USBLOG")) return;          // dlog schreibt an beide Buchsen – COM genügt
+  std::lock_guard<std::mutex> l(outMx);
+  fwrite(s, 1, n, stdout);
+}
+struct Cmd { uint32_t at; std::string text; };
+static std::vector<Cmd> cmds; static size_t cmdIdx = 0; static std::string inBuf; static std::mutex inMx;
+int sim_in(int port) {
+  if (port != 0) return -1;
+  std::lock_guard<std::mutex> l(inMx);
+  while (setupDone >= 0 && cmdIdx < cmds.size() && sim_millis() >= setupDone + cmds[cmdIdx].at) inBuf += cmds[cmdIdx++].text + "\n";
+  if (inBuf.empty()) return -1;
+  int c = (unsigned char)inBuf[0]; inBuf.erase(0, 1);
+  lastCmdReal = realMs();
+  return c;
+}
+static bool cmdsDone() {
+  std::lock_guard<std::mutex> l(inMx);
+  return cmdIdx == cmds.size() && inBuf.empty() && realMs() - lastCmdReal > 250;
+}
+int SimSerial::available() { if (port_ != 0) return 0; std::lock_guard<std::mutex> l(inMx);
+  while (setupDone >= 0 && cmdIdx < cmds.size() && sim_millis() >= setupDone + cmds[cmdIdx].at) inBuf += cmds[cmdIdx++].text + "\n";
+  return (int)inBuf.size(); }
+int SimSerial::read() { return sim_in(port_); }
+bool sim_usb_host() { return sim_param("usbhost", 1) != 0; }
+
+// ---------------- Pins und ADC ----------------
+static int pulls[64];
+void sim_pull(int pin, int mode) { if (pin >= 0 && pin < 64) pulls[pin] = mode; }
+int gpio_pulldown_en(gpio_num_t p) { sim_pull(p, 2); return 0; }
+int gpio_pulldown_dis(gpio_num_t p) { if (pulls[p] == 2) sim_pull(p, 0); return 0; }
+int gpio_pullup_en(gpio_num_t p) { sim_pull(p, 1); return 0; }
+int gpio_pullup_dis(gpio_num_t p) { if (pulls[p] == 1) sim_pull(p, 0); return 0; }
+int sim_digital(int pin) {
+  if (pin == 2) return sim_fail("vbus") ? 1 : 0;                     // Ladegerät (TP4056 IN+/2)
+  if (pin == 10) {                                                   // INT1 des BMI160
+    if (sim_fail("tap_now")) return 1;
+    if (sim_fail("no_imu") && pulls[pin] != 2) return rand() & 1;    // offen
+    return 0;
+  }
+  return 0;
+}
+uint32_t sim_adc_mv(int pin) {
+  if (sim_fail("adc_hang")) for (;;) sim_sleep_ms(100);              // ADC antwortet nie (z. B. im Emulator)
+  if (pin != 1) return 0;
+  bool pd = pulls[1] == 2;
+  if (sim_fail("adc_float")) return pd ? 4 : 1500 + rand() % 300;    // offener Pin: rauscht, Pull-down zieht auf 0
+  if (sim_fail("nobatt")) return 0;
+  long mv = sim_param("batt", 3900);
+  uint32_t pin_mv = (uint32_t)(mv / 2);
+  return pd ? pin_mv * 47 / 100 : pin_mv;                           // 100k/100k gegen ~45k Pull-down
+}
+
+// ---------------- Tiefschlaf / Reset ----------------
+esp_reset_reason_t esp_reset_reason() {
+  for (int i = 0; i < 12; i++) if (resetName == RESET_NAMES[i]) return (esp_reset_reason_t)i;
+  return ESP_RST_UNKNOWN;
+}
+esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() {
+  if (resetName != "deepsleep") return ESP_SLEEP_WAKEUP_UNDEFINED;
+  if (wakeName == "timer") return ESP_SLEEP_WAKEUP_TIMER;
+  if (wakeName == "tap" || wakeName == "vbus") return ESP_SLEEP_WAKEUP_EXT1;
+  return ESP_SLEEP_WAKEUP_UNDEFINED;
+}
+uint64_t esp_sleep_get_ext1_wakeup_status() { return wakeName == "tap" ? 1ULL << 10 : wakeName == "vbus" ? 1ULL << 2 : 0; }
+int esp_sleep_disable_wakeup_source(esp_sleep_source_t) { sleepMask = 0; sleepTimer = false; return 0; }
+int esp_sleep_enable_timer_wakeup(uint64_t) { sleepTimer = true; return 0; }
+int esp_sleep_enable_ext1_wakeup(uint64_t m, esp_sleep_ext1_wakeup_mode_t) { sleepMask = m; return 0; }
+int esp_sleep_pd_config(esp_sleep_pd_domain_t, esp_sleep_pd_option_t) { return 0; }
+void esp_deep_sleep_start() { sim_end("sleep"); }
+int esp_app_get_elf_sha256(char* dst, size_t n) {
+  std::string s = fwId; while (s.size() < 64) s += "0";
+  snprintf(dst, n, "%s", s.c_str()); return (int)strlen(dst);
+}
+
+// ---------------- I2C mit BMI160 ----------------
+TwoWire Wire;
+static uint8_t imuReg[128];
+bool TwoWire::begin(int, int, uint32_t) {
+  if (sim_fail("i2c_hang")) for (;;) sim_sleep_ms(100);              // hängender Bus
+  if (sim_fail("imu_crash")) sim_crash(ESP_RST_PANIC, "I2C");
+  begun_ = true; imuReg[0x00] = 0xD1; return true;
+}
+size_t TwoWire::write(uint8_t v) {
+  if (n_ == 0) reg_ = v; else if (addr_ == 0x68 && reg_ + n_ - 1 < 128) imuReg[reg_ + n_ - 1] = v;
+  n_++; return 1;
+}
+uint8_t TwoWire::endTransmission(bool) {
+  if (!begun_) return 4;
+  bool imu = addr_ == 0x68 && !sim_fail("no_imu");
+  return imu ? 0 : 2;                                                // 2 = NACK an der Adresse
+}
+uint8_t TwoWire::requestFrom(int a, int n) {
+  rxLen_ = rxPos_ = 0;
+  if (!begun_ || a != 0x68 || sim_fail("no_imu") || n > 8) return 0;
+  for (int i = 0; i < n; i++) {
+    uint8_t r = reg_ + i, v = imuReg[r & 127];
+    if (r == 0x00) v = 0xD1;
+    // Gerät liegt normal: der Sensor sitzt umgedreht im Deckel, misst also z = -1 g
+    if (r >= 0x12 && r <= 0x17) { const uint8_t acc[6] = {0x10, 0x00, 0xF0, 0xFF, 0x00, 0xC0}; v = acc[r - 0x12]; }
+    if (r == 0x1C) v = 0;                                            // keine Interrupts
+    rx_[rxLen_++] = v;
+  }
+  return rxLen_;
+}
+
+// ---------------- I2S ----------------
+struct i2s_chan_t { int port; bool on; uint64_t due; };
+esp_err_t i2s_new_channel(const i2s_chan_config_t* c, i2s_chan_handle_t*, i2s_chan_handle_t* rx) {
+  if (sim_fail("i2s_fail")) return ESP_FAIL;
+  *rx = new i2s_chan_t{(int)c->id, false, 0}; return ESP_OK;
+}
+esp_err_t i2s_channel_init_std_mode(i2s_chan_handle_t, const i2s_std_config_t*) { return ESP_OK; }
+esp_err_t i2s_channel_enable(i2s_chan_handle_t h) { h->on = true; h->due = sim_micros(); return ESP_OK; }
+esp_err_t i2s_channel_disable(i2s_chan_handle_t h) { h->on = false; return ESP_OK; }
+esp_err_t i2s_del_channel(i2s_chan_handle_t h) { delete h; return ESP_OK; }
+esp_err_t i2s_channel_read(i2s_chan_handle_t h, void* buf, size_t n, size_t* got, uint32_t timeoutMs) {
+  *got = 0;
+  if (!h || !h->on) { sim_sleep_ms(timeoutMs); return ESP_ERR_TIMEOUT; }
+  if (h->port == 1 && sim_fail("bus1_noclk")) { sim_sleep_ms(timeoutMs); return ESP_ERR_TIMEOUT; }
+  long crashAt = sim_param("i2s_crash_at", -1);                     // Absturz im Audio-Task zur Laufzeit
+  if (crashAt >= 0 && sim_millis() >= (uint32_t)crashAt) sim_crash(ESP_RST_PANIC, "im Audio-Task");
+  // Wie der DMA: ein Block ist fertig, wenn seine Zeit (16 kHz) um ist. Hinkt der Leser hinterher, liegen bis zu
+  // 8 Blöcke bereit (dma_desc_num) – so passt die Datenmenge zur virtuellen Zeit, auch auf einem langsamen Rechner.
+  size_t frames = n / 8;                                             // 2 Kanäle x 32 bit
+  uint64_t dur = frames * 1000000ULL / 16000, now = sim_micros();
+  if (h->due > now) sim_sleep_ms((uint32_t)((h->due - now) / 1000) + 1);
+  else if (now > h->due + 8 * dur) h->due = now - 8 * dur;          // DMA übergelaufen: Älteres fehlt
+  h->due += dur;
+  int32_t* p = (int32_t*)buf;
+  for (size_t i = 0; i < n / 4; i++) p[i] = sim_fail("no_mics") ? 0 : (int32_t)((rand() % 4001 - 2000) * 256);
+  *got = n; return ESP_OK;
+}
+
+// ---------------- Funk ----------------
+WiFiClass WiFi; MDNSResponder MDNS; ArduinoOTAClass ArduinoOTA; SDFS SD; UpdateClass Update;
+bool WiFiClass::mode(wifi_mode_t m) {
+  static bool started = false;
+  if (m != WIFI_OFF && !started) {
+    if (sim_fail("wifi_brownout")) sim_crash(ESP_RST_BROWNOUT, "Unterspannung beim WLAN-Start");
+    if (sim_fail("wifi_hang")) for (;;) sim_sleep_ms(100);
+    if (sim_fail("wifi_fail")) return false;
+    started = true;
+  }
+  return true;
+}
+static bool bleUp = false;
+bool BLEDevice::up() { return bleUp; }
+bool BLEDevice::init(String) {
+  if (sim_fail("ble_crash")) sim_crash(ESP_RST_PANIC, "BLE: hci inits failed");
+  if (sim_fail("ble_hang")) for (;;) sim_sleep_ms(100);
+  if (sim_fail("ble_fail")) return false;
+  bleUp = true; return true;
+}
+
+// ---------------- Einstellungsspeicher (Datei) ----------------
+static std::mutex nvsMx;
+static std::map<std::string, std::string> nvsRead() {
+  std::map<std::string, std::string> m;
+  FILE* f = nvsFile.empty() ? nullptr : fopen(nvsFile.c_str(), "r");
+  if (!f) return m;
+  char line[512];
+  while (fgets(line, sizeof(line), f)) {
+    char* eq = strchr(line, '='); if (!eq) continue;
+    *eq = 0; char* v = eq + 1; v[strcspn(v, "\n")] = 0; m[line] = v;
+  }
+  fclose(f); return m;
+}
+static void nvsWrite(const std::map<std::string, std::string>& m) {
+  if (nvsFile.empty()) return;
+  FILE* f = fopen(nvsFile.c_str(), "w"); if (!f) return;
+  for (auto& kv : m) fprintf(f, "%s=%s\n", kv.first.c_str(), kv.second.c_str());
+  fclose(f);
+}
+bool Preferences::begin(const char* ns, bool ro) {
+  if (sim_fail("nvs_crash")) sim_crash(ESP_RST_PANIC, "NVS");
+  snprintf(ns_, sizeof(ns_), "%s", ns); ro_ = ro; open_ = true;
+  if (ro) {                                    // wie NVS: Namensraum fehlt -> begin() scheitert
+    std::lock_guard<std::mutex> l(nvsMx);
+    auto m = nvsRead(); std::string p = std::string(ns) + "/";
+    for (auto& kv : m) if (kv.first.rfind(p, 0) == 0) return true;
+    return false;
+  }
+  return true;
+}
+bool Preferences::clear() {
+  std::lock_guard<std::mutex> l(nvsMx);
+  auto m = nvsRead(); std::string p = std::string(ns_) + "/";
+  for (auto it = m.begin(); it != m.end();) it = it->first.rfind(p, 0) == 0 ? m.erase(it) : std::next(it);
+  nvsWrite(m);
+  return true;
+}
+bool Preferences::get(const char* k, char* out, size_t n) {
+  std::lock_guard<std::mutex> l(nvsMx);
+  auto m = nvsRead(); auto it = m.find(std::string(ns_) + "/" + k);
+  if (it == m.end()) return false;
+  snprintf(out, n, "%s", it->second.c_str());
+  return true;
+}
+void Preferences::put(const char* k, const char* v) {
+  if (ro_) return;
+  std::lock_guard<std::mutex> l(nvsMx); auto m = nvsRead(); m[std::string(ns_) + "/" + k] = v; nvsWrite(m);
+}
+
+// ---------------- Start ----------------
+#ifndef SIM_NO_MAIN
+int main() {
+  setvbuf(stdout, nullptr, _IOLBF, 0);
+  std::string f = envOr("SIM_FAIL", "");
+  for (size_t a = 0; a < f.size();) {
+    size_t b = f.find(',', a); if (b == std::string::npos) b = f.size();
+    std::string e = f.substr(a, b - a); size_t c = e.find(':');
+    if (!e.empty()) fails[c == std::string::npos ? e : e.substr(0, c)] = c == std::string::npos ? "" : e.substr(c + 1);
+    a = b + 1;
+  }
+  SPEED = atof(envOr("SIM_SPEED", "50"));
+  runMs = (uint32_t)atol(envOr("SIM_RUN_MS", "4000"));
+  rtcFile = envOr("SIM_RTC", ""); nvsFile = envOr("SIM_NVS", "");
+  resetName = envOr("SIM_RESET", "poweron"); wakeName = envOr("SIM_WAKE", "none");
+  fwId = envOr("SIM_FW", "5e1f00c0f");
+  srand((unsigned)atol(envOr("SIM_SEED", "1")));
+  std::string cs = envOr("SIM_CMDS", "");
+  for (size_t a = 0; a < cs.size();) {
+    size_t b = cs.find('|', a); if (b == std::string::npos) b = cs.size();
+    std::string e = cs.substr(a, b - a); size_t c = e.find(':');
+    if (c != std::string::npos) cmds.push_back({(uint32_t)atol(e.substr(0, c).c_str()), e.substr(c + 1)});
+    a = b + 1;
+  }
+  rtcLoad();
+  hookSignals();
+  t0 = std::chrono::steady_clock::now();
+  std::thread(monitor).detach();
+  setup();
+  setupDone = sim_millis();
+  for (;;) { if (wdtOn) sim_wdt_feed(); loop(); }       // wie loopTask im Arduino-Kern
+}
+#endif

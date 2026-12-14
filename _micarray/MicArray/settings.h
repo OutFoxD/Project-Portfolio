@@ -24,10 +24,12 @@ struct Settings {
   uint8_t  onboardBright;
   char     tz[48];
   char     adminPass[33];       // leer = Einrichtungscode
+  bool     bench;               // Prüfplatz: nie schlafen, nie wegen Akku abschalten
 };
 extern Settings S;
 
 void        settingsLoad();
+void        settingsDefaults();              // nur Voreinstellungen (Einstellungsspeicher gesperrt)
 void        settingsSave();
 void        settingsFactoryReset();          // löscht "cfg" (Kalibrierung bleibt)
 // Setzt einen Wert (Schlüssel wie im JSON). restart=true, wenn erst nach Neustart wirksam.

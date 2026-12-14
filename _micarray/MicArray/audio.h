@@ -10,6 +10,7 @@
 class AudioLog {
  public:
   bool begin(uint32_t capacityFrames);
+  bool ready() const { return buf_ != nullptr; }
   void push(const int16_t* frames, uint32_t n);
   // Liest ab pos bis zu maxFrames. Ist der Leser zu weit zurück, springt er nach vorn.
   uint32_t read(uint64_t& pos, int16_t* out, uint32_t maxFrames);
@@ -22,7 +23,8 @@ class AudioLog {
 };
 extern AudioLog gLog;
 
-bool audioBegin();          // I2S0 (Master, Mic 1+3) + I2S1 (Slave, Mic 2+4) starten, Aufnahme-Task anlegen
+// I2S0 (Master, Mic 1+3) + I2S1 (Slave, Mic 2+4) starten, Aufnahme-Task anlegen. false: why sagt warum.
+bool audioBegin(const char** why = nullptr);
 void audioStop();           // Takt aus -> Mics schlafen
 float audioLevelDbfs();     // aktueller Pegel (für Anzeige/Debug)
 

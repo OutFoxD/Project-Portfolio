@@ -9,7 +9,7 @@ static void copyStr(char* dst, size_t n, const char* src) {
   dst[n - 1] = 0;
 }
 
-static void defaults() {
+void settingsDefaults() {
   memset(&S, 0, sizeof(S));
   copyStr(S.name, sizeof(S.name), "");
   copyStr(S.wifiSsid, sizeof(S.wifiSsid), WIFI_SSID);
@@ -34,7 +34,7 @@ static void getS(Preferences& p, const char* key, char* buf, size_t len) {
 }
 
 void settingsLoad() {
-  defaults();
+  settingsDefaults();
   Preferences p;
   if (!p.begin("cfg", true)) return;            // noch nie gespeichert -> Voreinstellungen
   getS(p, "name", S.name, sizeof(S.name));
@@ -54,6 +54,7 @@ void settingsLoad() {
   S.onboardBright = p.getUChar("obbr", S.onboardBright);
   getS(p, "tz", S.tz, sizeof(S.tz));
   getS(p, "admin", S.adminPass, sizeof(S.adminPass));
+  S.bench = p.getBool("bench", S.bench);
   p.end();
 }
 
@@ -77,6 +78,7 @@ void settingsSave() {
   p.putUChar("obbr", S.onboardBright);
   p.putString("tz", S.tz);
   p.putString("admin", S.adminPass);
+  p.putBool("bench", S.bench);
   p.end();
 }
 
@@ -85,7 +87,7 @@ void settingsFactoryReset() {
   p.begin("cfg", false);
   p.clear();
   p.end();
-  defaults();
+  settingsDefaults();
 }
 
 static bool toBool(const char* v) {
@@ -119,6 +121,7 @@ bool settingsSet(const char* k, const char* v, bool* restart) {
   else if (!strcmp(k, "tap"))       { if (!toInt(v, 4, 20, &x)) return false; S.tap = x; }
   else if (!strcmp(k, "led"))       { if (!toInt(v, 0, 255, &x)) return false; S.led = x; }
   else if (!strcmp(k, "onboard_led")) { S.onboardLed = toBool(v); }
+  else if (!strcmp(k, "bench"))     { S.bench = toBool(v); }
   else if (!strcmp(k, "onboard_bright")) { if (!toInt(v, 0, 255, &x)) return false; S.onboardBright = x; }
   else if (!strcmp(k, "tz"))        { if (!*v) return false; copyStr(S.tz, sizeof(S.tz), v); rs = true; }
   else if (!strcmp(k, "admin_pass")){ if (!*v) return true;            // leer = unverändert
@@ -152,11 +155,12 @@ size_t settingsJson(char* out, size_t len) {
   return snprintf(out, len,
     "{\"name\":%s,\"wifi_ssid\":%s,\"wifi_pass_set\":%s,\"ws_enable\":%s,\"ws_url\":%s,\"ws_token\":%s,"
     "\"ble\":%s,\"sd\":%s,\"cal\":%s,\"rec_on_usb\":%s,\"idle_min\":%u,\"tap\":%u,\"led\":%u,"
-    "\"onboard_led\":%s,\"onboard_bright\":%u,\"tz\":%s,\"admin_pass_set\":%s}",
+    "\"onboard_led\":%s,\"onboard_bright\":%u,\"tz\":%s,\"admin_pass_set\":%s,\"bench\":%s}",
     a, b, S.wifiPass[0] ? "true" : "false", S.wsEnable ? "true" : "false", c, d,
     S.bleEnable ? "true" : "false", S.sdEnable ? "true" : "false", S.calEnable ? "true" : "false",
     S.recOnUsb ? "true" : "false", (unsigned)S.idleMin, (unsigned)S.tap, (unsigned)S.led,
-    S.onboardLed ? "true" : "false", (unsigned)S.onboardBright, e, S.adminPass[0] ? "true" : "false");
+    S.onboardLed ? "true" : "false", (unsigned)S.onboardBright, e, S.adminPass[0] ? "true" : "false",
+    S.bench ? "true" : "false");
 }
 
 const char* setupCode() {
