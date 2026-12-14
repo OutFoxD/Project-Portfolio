@@ -261,6 +261,7 @@ int sim_digital(int pin) {
   return 0;
 }
 uint32_t sim_adc_mv(int pin) {
+  if (sim_fail("adc_hang")) for (;;) sim_sleep_ms(100);              // ADC antwortet nie (z. B. im Emulator)
   if (pin != 1) return 0;
   bool pd = pulls[1] == 2;
   if (sim_fail("adc_float")) return pd ? 4 : 1500 + rand() % 300;    // offener Pin: rauscht, Pull-down zieht auf 0

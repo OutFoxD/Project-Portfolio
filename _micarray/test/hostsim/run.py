@@ -153,6 +153,12 @@ def i2c_haengt():
     b = d.boot("i2c_hang", cmds=DIAG); check(b.kind == "ran" and b.mod("imu")["state"] == "gesperrt", "BMI160 nicht gesperrt", b)
 
 @scenario
+def adc_haengt():
+    d = Dev()
+    b = d.boot("adc_hang", run_ms=60000); check(b.kind == "crash" and "task_wdt" in b.detail, "Watchdog greift nicht", b)
+    b = d.boot("adc_hang", cmds=DIAG); check(b.kind == "ran" and b.mod("batt")["state"] == "gesperrt", "Akkumessung nicht gesperrt", b)
+
+@scenario
 def ble_haengt():
     d = Dev()
     b = d.boot("ble_hang", run_ms=60000); check(b.kind == "crash" and "task_wdt" in b.detail, "Watchdog greift nicht", b)

@@ -165,6 +165,12 @@ size_t apiScan(char* out, size_t len) {
 // =====================================================================
 static const char* resetName() { HealthInfo h; healthInfo(&h); return h.lastReset; }
 
+// ADC nur anfassen, wenn die Akkumessung gestartet wurde (gesperrt: hing oder stürzte dort ab)
+static bool adcUsable() {
+  ModState b = healthState(M_BATT);
+  return b == ModState::Ok || b == ModState::Missing || b == ModState::Failed;
+}
+
 static const int   micBus[NUM_CH]  = MIC_BUS;
 static const int   micSlot[NUM_CH] = MIC_SLOT;
 static const float micAng[NUM_CH]  = MIC_ANGLES_DEG;
@@ -309,7 +315,7 @@ size_t apiDiag(char* out, size_t len, bool full) {
   static const char* const LN[] = {"LED 1 (ON, links)", "LED 2 (REC, Mitte)", "LED 3 (CLOUD, rechts)", "Board-LED"};
   static const char* const CN[] = {"rot", "grün", "blau"};
   add("\"led_test\":{\"active\":%s,\"led\":\"%s\",\"color\":\"%s\"},", tf(lt), lt ? LN[tl < 4 ? tl : 3] : "", lt ? CN[tc] : "");
-  uint16_t pin = powerAdcPinMv();
+  uint16_t pin = adcUsable() ? powerAdcPinMv() : 0;
   add("\"power\":{\"batt_mv\":%u,\"adc_pin_mv\":%u,\"chg_pin\":%d,\"usb_host\":%s,\"bench\":%s},",
       (unsigned)G.battMv, (unsigned)pin, digitalRead(PIN_VBUS_DET), tf(G.usbHost), tf(S.bench));
   add("\"sys\":{\"chip\":\"%s\",\"rev\":%d,\"mhz\":%lu,\"flash_mb\":%lu,\"psram_kb\":%lu,\"psram_free_kb\":%lu,\"heap_free_kb\":%lu,\"heap_min_kb\":%lu,"
@@ -358,7 +364,7 @@ size_t apiDiagText(char* out, size_t len) {
   if (!ni2c) add(" nichts");
   for (int i = 0; i < ni2c; i++) add(" 0x%02X", i2c[i]);
   add("\n# Akku %u mV (GPIO1 %u mV)  Ladegerät-Pin %d  Rechner an USB %d\n",
-      (unsigned)G.battMv, (unsigned)powerAdcPinMv(), digitalRead(PIN_VBUS_DET), (int)G.usbHost);
+      (unsigned)G.battMv, (unsigned)(adcUsable() ? powerAdcPinMv() : 0), digitalRead(PIN_VBUS_DET), (int)G.usbHost);
   add("# %s rev %d, PSRAM %lu kB (%lu frei), Heap %lu kB frei, WLAN %s, Bluetooth %s\n", ESP.getChipModel(), (int)ESP.getChipRevision(),
       (unsigned long)(ESP.getPsramSize() >> 10), (unsigned long)(ESP.getFreePsram() >> 10), (unsigned long)(ESP.getFreeHeap() >> 10),
       G.wifiUp ? "verbunden" : (G.setupMode ? "Einrichtungs-WLAN" : "aus"),

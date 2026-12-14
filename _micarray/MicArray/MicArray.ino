@@ -175,18 +175,27 @@ static void shutdownAndSleep(const char* why) {
 }
 
 // Akkumessung prüfen: Nur mit brauchbarer Messung wird je wegen leerem Akku abgeschaltet.
+// Auch der ADC ist ein Bauteil: hängt oder stürzt er beim ersten Mal, wird er beim nächsten Start übersprungen.
+static bool battBlocked = false;
 static void probeBattery() {
+  if (battBlocked) return;
+  bool first = healthState(M_BATT) == ModState::Off;
+  if (first) {
+    if (!healthMayStart(M_BATT)) { battBlocked = true; return; }
+    healthEnter(M_BATT);
+  }
   uint16_t mv = 0;
   BattProbe p = powerProbeBattery(&mv);
   G.battMv = mv;
-  char n[56];
+  char n[56] = "";
+  ModState s = ModState::Ok;
   switch (p) {
-    case BattProbe::Ok:          healthSet(M_BATT, ModState::Ok); break;
-    case BattProbe::NoBattery:   healthSet(M_BATT, ModState::Missing, "kein Akku (0 V)"); break;
-    case BattProbe::Floating:    healthSet(M_BATT, ModState::Missing, "Messleitung GPIO1 offen"); break;
-    case BattProbe::Implausible: snprintf(n, sizeof(n), "unplausibel (%u mV)", (unsigned)mv);
-                                 healthSet(M_BATT, ModState::Failed, n); break;
+    case BattProbe::Ok:          break;
+    case BattProbe::NoBattery:   s = ModState::Missing; strcpy(n, "kein Akku (0 V)"); break;
+    case BattProbe::Floating:    s = ModState::Missing; strcpy(n, "Messleitung GPIO1 offen"); break;
+    case BattProbe::Implausible: s = ModState::Failed; snprintf(n, sizeof(n), "unplausibel (%u mV)", (unsigned)mv); break;
   }
+  if (first) healthLeave(M_BATT, s, n); else healthSet(M_BATT, s, n);
 }
 
 static bool battEmpty() {
