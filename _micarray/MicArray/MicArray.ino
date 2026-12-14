@@ -201,8 +201,8 @@ void setup() {
   if (!audioBegin()) dlog("# FEHLER: Audio/PSRAM – PSRAM in der IDE auf 'OPI PSRAM' stellen\n");
   storageBegin();
   usbLinkBegin();
+  bleLinkBegin();                                // Bluetooth vor dem WLAN starten (nicht gleichzeitig)
   wsLinkBegin();
-  bleLinkBegin();
 
   dlog("# %s (%s) Firmware %s gestartet, Grund: %d, Akku %u mV, Ladegerät %d, USB %d\n", deviceId(), S.name, FW_VERSION,
        (int)reason, (unsigned)G.battMv, (int)G.vbus, (int)G.usbHost);

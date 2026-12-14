@@ -105,11 +105,17 @@ static void bleTask(void*) {
 
 void bleLinkBegin() {
   if (!S.bleEnable) return;                       // im Web-Interface abgeschaltet
-  BLEDevice::init(deviceId());
+  // Schlägt der Start fehl (z. B. zu wenig Speicher), läuft das Gerät ohne Bluetooth weiter
+  if (!BLEDevice::init(deviceId())) {
+    G.bleState = -1;
+    dlog("# Bluetooth startet nicht – das Gerät läuft ohne BLE weiter\n");
+    return;
+  }
   BLEDevice::setMTU(517);
   server = BLEDevice::createServer();
+  BLEService* svc = server ? server->createService(SVC_UUID) : nullptr;
+  if (!svc) { G.bleState = -1; dlog("# Bluetooth: Dienst lässt sich nicht anlegen – ohne BLE weiter\n"); return; }
   server->setCallbacks(new ServerCb());
-  BLEService* svc = server->createService(SVC_UUID);
   chAudio = svc->createCharacteristic(AUDIO_UUID, BLECharacteristic::PROPERTY_NOTIFY);
 #if defined(CONFIG_NIMBLE_ENABLED)
   chAudio->setCallbacks(new AudioCb());
@@ -128,6 +134,7 @@ void bleLinkBegin() {
   adv->addServiceUUID(SVC_UUID);
   adv->setScanResponse(true);
   BLEDevice::startAdvertising();
+  G.bleState = 1;
   xTaskCreatePinnedToCore(bleTask, "ble", 6144, nullptr, 3, nullptr, 0);
 }
 #else

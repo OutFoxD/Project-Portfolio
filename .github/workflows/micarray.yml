@@ -73,6 +73,15 @@ jobs:
           fi
           tail -5 "$RUNNER_TEMP/build.log"
 
+      - name: Decode a crash backtrace
+        # Put the "Backtrace: 0x…" lines of a crash into _micarray/tools/backtrace.txt (sources unchanged, so the
+        # code lands at the same addresses as in the crashing build); the function names show up in this log.
+        if: hashFiles('_micarray/tools/backtrace.txt') != ''
+        run: |
+          ELF=_micarray/MicArray/build/esp32.esp32.esp32s3/MicArray.ino.elf
+          A2L=$(find ~/.arduino15/packages/esp32/tools -name 'xtensa-esp32s3-elf-addr2line' | head -1)
+          grep -oE '0x4[0-9a-fA-F]{7}' _micarray/tools/backtrace.txt | awk '!seen[$0]++' | xargs "$A2L" -pfiaC -e "$ELF"
+
       - name: Put the firmware on the page
         run: |
           set -e

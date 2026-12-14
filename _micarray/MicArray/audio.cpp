@@ -144,7 +144,11 @@ static void captureTask(void*) {
   int32_t* b0 = (int32_t*)heap_caps_malloc(N * 2 * sizeof(int32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   int32_t* b1 = (int32_t*)heap_caps_malloc(N * 2 * sizeof(int32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   int16_t* out = (int16_t*)heap_caps_malloc(N * NUM_CH * sizeof(int16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  for (int c = 0; c < NUM_CH; c++) rawRing[c] = (float*)heap_caps_malloc(RAWN * sizeof(float), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  // Klatsch-Ringpuffer (32 kB) ins PSRAM: der interne Speicher bleibt für WLAN und Bluetooth
+  for (int c = 0; c < NUM_CH; c++) {
+    rawRing[c] = (float*)heap_caps_malloc(RAWN * sizeof(float), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!rawRing[c]) rawRing[c] = (float*)heap_caps_malloc(RAWN * sizeof(float), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  }
   static float dline[NUM_CH][DL] = {};
   int dpos = 0;
   int delay[NUM_CH] = {};

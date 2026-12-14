@@ -10,6 +10,7 @@ struct SharedState {
   volatile bool     recording   = false;  // Aufnahme läuft (rote LED pulsiert)
   volatile bool     cloud       = false;  // WebSocket verbunden (grüne LED)
   volatile bool     bleLinked   = false;  // BLE-Empfänger hat Audio abonniert
+  volatile int8_t   bleState    = 0;      // 0 aus, 1 läuft, -1 Start fehlgeschlagen
   volatile bool     usbStream   = false;  // PC liest Audio über USB
   volatile bool     vbus        = false;  // Ladegerät steckt (Ladebuchse am TP4056)
   volatile bool     usbHost     = false;  // Rechner an der USB-Buchse des ESP (Daten, Web-Tool)

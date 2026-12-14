@@ -241,6 +241,7 @@ static void diagEvaluate(DiagView& v, bool imuOk, uint8_t imuId, const uint8_t* 
     if (v.a.corr[k] > 0.98f && v.a.rmsDb[PA[k]] > -80 && v.a.rmsDb[PB[k]] > -80 &&
         !strcmp(v.state[PA[k]], "ok") && !strcmp(v.state[PB[k]], "ok"))
       hint(v, "Mic %d und %d liefern fast dasselbe Signal – L/R-Pins prüfen.", PA[k] + 1, PB[k] + 1);
+  if (G.bleState < 0) hint(v, "Bluetooth ließ sich nicht starten – das Gerät läuft ohne BLE. Unter Einstellungen abschalten, wenn du es nicht brauchst.");
   if (!imuOk) {
     bool at69 = false;
     for (int i = 0; i < ni2c; i++) if (i2c[i] == 0x69) at69 = true;
@@ -297,7 +298,8 @@ size_t apiDiag(char* out, size_t len, bool full) {
       ESP.getChipModel(), (int)ESP.getChipRevision(), (unsigned long)ESP.getCpuFreqMHz(), (unsigned long)(ESP.getFlashChipSize() >> 20),
       (unsigned long)(ESP.getPsramSize() >> 10), (unsigned long)(ESP.getFreePsram() >> 10),
       (unsigned long)(ESP.getFreeHeap() >> 10), (unsigned long)(ESP.getMinFreeHeap() >> 10),
-      G.wifiUp ? "verbunden" : (G.setupMode ? "Einrichtungs-WLAN" : "aus"), G.wifiUp ? (int)WiFi.RSSI() : 0, tf(S.bleEnable));
+      G.wifiUp ? "verbunden" : (G.setupMode ? "Einrichtungs-WLAN" : "aus"), G.wifiUp ? (int)WiFi.RSSI() : 0,
+      G.bleState == 1 ? "\"an\"" : G.bleState < 0 ? "\"Start fehlgeschlagen\"" : "\"aus\"");
   add("\"hints\":[");
   for (int i = 0; i < v.nh; i++) { char h[220]; jstr(h, sizeof(h), v.hints[i]); add("%s%s", i ? "," : "", h); }
   add("]}");
@@ -333,9 +335,10 @@ size_t apiDiagText(char* out, size_t len) {
   for (int i = 0; i < ni2c; i++) add(" 0x%02X", i2c[i]);
   add("\n# Akku %u mV (GPIO1 %u mV)  Ladegerät-Pin %d  Rechner an USB %d\n",
       (unsigned)G.battMv, (unsigned)powerAdcPinMv(), digitalRead(PIN_VBUS_DET), (int)G.usbHost);
-  add("# %s rev %d, PSRAM %lu kB (%lu frei), Heap %lu kB frei, WLAN %s\n", ESP.getChipModel(), (int)ESP.getChipRevision(),
+  add("# %s rev %d, PSRAM %lu kB (%lu frei), Heap %lu kB frei, WLAN %s, Bluetooth %s\n", ESP.getChipModel(), (int)ESP.getChipRevision(),
       (unsigned long)(ESP.getPsramSize() >> 10), (unsigned long)(ESP.getFreePsram() >> 10), (unsigned long)(ESP.getFreeHeap() >> 10),
-      G.wifiUp ? "verbunden" : (G.setupMode ? "Einrichtungs-WLAN" : "aus"));
+      G.wifiUp ? "verbunden" : (G.setupMode ? "Einrichtungs-WLAN" : "aus"),
+      G.bleState == 1 ? "an" : G.bleState < 0 ? "Start fehlgeschlagen" : "aus");
   for (int i = 0; i < v.nh; i++) add("# Hinweis: %s\n", v.hints[i]);
   if (!v.nh) add("# Keine Auffälligkeiten.\n");
   add("# LED-Test: Befehl LEDTEST\n");

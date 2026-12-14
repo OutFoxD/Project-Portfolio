@@ -106,7 +106,8 @@ static void netTask(void*) {
     // ---- Station ----
     if (wifiConfigured() && !staOn) {
       if (!apOn) WiFi.mode(WIFI_STA);
-      WiFi.setSleep(false);                   // gleichmäßiger Durchsatz fürs Audio
+      WiFi.setSleep(G.bleState == 1);         // ohne BLE: kein Modem-Schlaf, gleichmäßiger Durchsatz fürs Audio
+                                              // (mit BLE verlangt die Funk-Koexistenz den Modem-Schlaf)
       WiFi.begin(S.wifiSsid, S.wifiPass);
       staOn = true;
     }

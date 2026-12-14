@@ -593,7 +593,7 @@ function renderDiag(d) {
     ['Chip', `${esc(y.chip)} rev ${y.rev} · ${y.mhz} MHz · ${y.flash_mb} MB Flash`],
     ['PSRAM', y.psram_kb ? `${y.psram_free_kb} kB frei von ${y.psram_kb} kB` : '<b style="color:var(--red)">nicht erkannt</b>'],
     ['Arbeitsspeicher', `${y.heap_free_kb} kB frei <span class="mut">(Minimum ${y.heap_min_kb} kB)</span>`],
-    ['WLAN', esc(y.wifi) + (y.rssi ? ` <span class="mut">${y.rssi} dBm</span>` : '')], ['Bluetooth', y.ble ? 'an' : 'aus']]);
+    ['WLAN', esc(y.wifi) + (y.rssi ? ` <span class="mut">${y.rssi} dBm</span>` : '')], ['Bluetooth', y.ble === 'Start fehlgeschlagen' ? '<b style="color:var(--red)">Start fehlgeschlagen</b>' : esc(y.ble)]]);
   connRender();
 }
 
