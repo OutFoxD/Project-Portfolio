@@ -5,8 +5,9 @@
 #include "api.h"
 #include "settings.h"
 #include "leds.h"
+#include "health.h"
 
-// Befehle kommen über die USB-Buchse des ESP (Serial, TinyUSB) und über die COM-Buchse (Serial0 = UART0,
+// Befehle kommen über die USB-Buchse des ESP (Serial, eingebaute USB-Seriell-Schnittstelle) und über die COM-Buchse (Serial0 = UART0,
 // USB-Seriell-Wandler auf dem Board). Die Antwort geht an die Buchse, von der der Befehl kam.
 // Der Audio-Datenstrom (STREAM ON) geht nur über die USB-Buchse (die COM-Buchse ist dafür zu langsam).
 static Print* out = &Serial;
@@ -47,6 +48,7 @@ static void handleLine(char* line) {
   else if (!strcmp(line, "RESTART"))    { requestRestart("usb"); }
   else if (!strcmp(line, "SETUP"))      { requestSetupMode(true, "usb"); }
   else if (!strcmp(line, "BOOTLOADER")) { requestBootloader("usb"); }
+  else if (!strcmp(line, "GUARD_CLEAR")) { healthClear(); requestRestart("Startwächter zurückgesetzt"); }
   else if (!strcmp(line, "LEDTEST"))    { ledsTest(); if (!quiet()) out->printf("# LED-Test: jede LED rot, grün, blau, dann die Board-LED\n"); }
   else if (!strcmp(line, "DIAG")) {
     static char txt[2600]; apiDiagText(txt, sizeof(txt));
@@ -62,7 +64,7 @@ static void handleLine(char* line) {
   }
   else if (!strcmp(line, "HILFE") || !strcmp(line, "HELP") || !strcmp(line, "?")) {
     if (!quiet()) out->printf("# Befehle: STATUS, DIAG, LEDTEST, CODE, GET, SET <schlüssel> <wert>, REC ON/OFF, "
-                              "SETUP, RESTART, SLEEP, BOOTLOADER, STREAM ON/OFF (nur USB-Buchse)\n");
+                              "SETUP, RESTART, SLEEP, BOOTLOADER, GUARD_CLEAR, STREAM ON/OFF (nur USB-Buchse)\n");
   }
   else if (!quiet()) out->printf("# Unbekannter Befehl: %s (HILFE zeigt alle)\n", line);
 }
@@ -101,8 +103,8 @@ static void pump(Stream& port, LineIn& in) {
 static void usbTask(void*) {
   static LineIn inUsb = {}, inUart = {};
   const uint32_t frames = BLOCK_FRAMES;
-  uint8_t* pkt = (uint8_t*)ps_malloc(sizeof(PacketHeader) + frames * NUM_CH * 2);
-  int16_t* pcm = (int16_t*)(pkt + sizeof(PacketHeader));
+  uint8_t* pkt = (uint8_t*)bigAlloc(sizeof(PacketHeader) + frames * NUM_CH * 2);   // fehlt: Befehle gehen, Audio nicht
+  int16_t* pcm = pkt ? (int16_t*)(pkt + sizeof(PacketHeader)) : nullptr;
   uint64_t pos = 0; uint32_t seq = 0; bool wasStreaming = false;
 
   for (;;) {
@@ -112,7 +114,7 @@ static void usbTask(void*) {
     // Port geschlossen -> Streaming aus
     if (!Serial) G.usbStream = false;
 
-    if (G.usbStream) {
+    if (G.usbStream && pkt) {
       if (!wasStreaming) { pos = gLog.head(); seq = 0; wasStreaming = true; }
       uint32_t n;
       while ((n = gLog.read(pos, pcm, frames)) > 0) {

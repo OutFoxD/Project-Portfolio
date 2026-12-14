@@ -9,6 +9,7 @@
 #include "imu_bmi160.h"
 #include "power.h"
 #include "pins.h"
+#include "health.h"
 #include <WiFi.h>
 #include <esp_system.h>
 
@@ -41,7 +42,8 @@ size_t apiStatus(char* out, size_t len) {
     "\"wifi\":{\"up\":%s,\"ssid\":%s,\"rssi\":%d,\"ip\":\"%s\",\"host\":\"%s.local\"},"
     "\"setup\":%s,\"ap\":\"%s\",\"ble\":%s,\"ble_linked\":%s,\"usb_stream\":%s,"
     "\"sd\":{\"ok\":%s,\"on\":%s,\"fitted\":%s,\"free_mb\":%lu,\"total_mb\":%lu}}",
-    deviceId(), name, FW_VERSION, (unsigned long)(millis() / 1000), (unsigned)G.battMv, tf(G.vbus || G.usbHost), tf(G.vbus), tf(G.usbHost),
+    deviceId(), name, FW_VERSION, (unsigned long)(millis() / 1000), (unsigned)(healthOk(M_BATT) ? G.battMv : 0),   // ohne brauchbare Messung: 0
+    tf(G.vbus || G.usbHost), tf(G.vbus), tf(G.usbHost),
     tf(G.recording), (unsigned long)G.sessionId, file, audioLevelDbfs(),
     tf(G.calibrated), src, (int)G.calOffset, G.calTrimDb[0], G.calTrimDb[1], G.calTrimDb[2], G.calTrimDb[3],
     G.calTilt, G.noiseDbfs,
@@ -55,9 +57,10 @@ size_t apiInfo(char* out, size_t len) {
   char name[100]; jstr(name, sizeof(name), S.name);
   return snprintf(out, len,
     "{\"device\":\"%s\",\"name\":%s,\"fw\":\"%s\",\"host\":\"%s.local\",\"ap_ssid\":\"%s\",\"setup_code\":\"%s\","
-    "\"ap_ip\":\"192.168.4.1\",\"channels\":%d,\"rate\":%d,\"mic_angles\":[45,135,225,315],\"mic_radius_mm\":%d}",
+    "\"ap_ip\":\"192.168.4.1\",\"channels\":%d,\"rate\":%d,\"mic_angles\":[45,135,225,315],\"mic_radius_mm\":%d,"
+    "\"elf\":\"%s\",\"safe\":%s}",
     deviceId(), name, FW_VERSION, hostName(), deviceId(), setupCode(), NUM_CH, SAMPLE_RATE,
-    (int)lroundf(MIC_RADIUS_M * 1000));
+    (int)lroundf(MIC_RADIUS_M * 1000), healthFirmwareId(), tf(healthSafeMode()));
 }
 
 // ---------------- Einstellungen ----------------
@@ -127,6 +130,7 @@ size_t apiCommand(const char* c, char* out, size_t len) {
   else if (!strcmp(c, "setup_on"))   { requestSetupMode(true, "web");  msg = "Einrichtungs-WLAN geöffnet"; }
   else if (!strcmp(c, "setup_off"))  { requestSetupMode(false, "web"); msg = "Einrichtungs-WLAN geschlossen"; }
   else if (!strcmp(c, "bootloader")) { requestBootloader("web");     msg = "Flash-Modus: Gerät neu verbinden und installieren"; }
+  else if (!strcmp(c, "guard_clear")) { healthClear(); requestRestart("Startwächter zurückgesetzt"); msg = "Gesperrte Bauteile freigegeben, Neustart"; }
   else if (!strcmp(c, "factory"))    { settingsFactoryReset(); requestRestart("Werkseinstellungen"); msg = "Werkseinstellungen, Neustart"; }
   if (!msg) return snprintf(out, len, "{\"ok\":false,\"error\":\"Unbekannter Befehl\"}");
   char m[120]; jstr(m, sizeof(m), msg);
@@ -134,6 +138,8 @@ size_t apiCommand(const char* c, char* out, size_t len) {
 }
 
 size_t apiScan(char* out, size_t len) {
+  // Ohne laufendes WLAN nicht scannen: scanNetworks() würde den Funk starten (gesperrt / Sicherheitsmodus)
+  if (!healthOk(M_WIFI)) return snprintf(out, len, "{\"ok\":false,\"error\":\"WLAN %s\"}", healthStateName(healthState(M_WIFI)));
   int n = WiFi.scanNetworks(false, false);
   size_t o = snprintf(out, len, "[");
   int shown = 0;
@@ -157,21 +163,7 @@ size_t apiScan(char* out, size_t len) {
 // =====================================================================
 //  Selbsttest / Diagnose
 // =====================================================================
-static const char* resetName() {
-  switch (esp_reset_reason()) {
-    case ESP_RST_POWERON:   return "Einschalten";
-    case ESP_RST_SW:        return "Neustart (Software)";
-    case ESP_RST_PANIC:     return "Absturz";
-    case ESP_RST_INT_WDT:
-    case ESP_RST_TASK_WDT:
-    case ESP_RST_WDT:       return "Watchdog";
-    case ESP_RST_DEEPSLEEP: return "Aufwachen";
-    case ESP_RST_BROWNOUT:  return "Unterspannung";
-    case ESP_RST_EXT:       return "RESET-Taste";
-    case ESP_RST_USB:       return "USB";
-    default:                return "anderer";
-  }
-}
+static const char* resetName() { HealthInfo h; healthInfo(&h); return h.lastReset; }
 
 static const int   micBus[NUM_CH]  = MIC_BUS;
 static const int   micSlot[NUM_CH] = MIC_SLOT;
@@ -211,7 +203,15 @@ static void diagEvaluate(DiagView& v, bool imuOk, uint8_t imuId, const uint8_t* 
     v.state[c] = st;
   }
   // Hinweise
-  if (!v.a.running) hint(v, "Audio ist aus (Gerät schläft gleich oder PSRAM fehlt – in der IDE 'OPI PSRAM').");
+  HealthInfo g; healthInfo(&g);
+  if (g.safe) hint(v, "Sicherheitsmodus nach %u Abstürzen: nur USB, Einstellungen und Diagnose laufen. Ursache in der Konsole suchen, dann „Gesperrte Bauteile freigeben“.", (unsigned)g.crashes);
+  else if (g.blocked) {
+    char a[120]; healthModList(g.blocked, a, sizeof(a));
+    hint(v, "Übersprungen, weil der letzte Start dabei abstürzte: %s. Nach dem Beheben „Gesperrte Bauteile freigeben“.", a);
+  }
+  if (healthState(M_AUDIO) != ModState::Ok && healthState(M_AUDIO) != ModState::Blocked && !g.safe)
+    hint(v, "Mikrofone (I2S) starten nicht: %s.", healthNote(M_AUDIO)[0] ? healthNote(M_AUDIO) : healthStateName(healthState(M_AUDIO)));
+  else if (!v.a.running && healthOk(M_AUDIO)) hint(v, "Audio ist aus (Gerät schläft gleich).");
   else if (!fresh) hint(v, "Von I2S0 kommen keine Daten: Takt GPIO%d/%d und die Versorgung der Mics prüfen.", PIN_I2S0_SCK, PIN_I2S0_WS);
   if (fresh && !v.busOk[1])
     hint(v, "Mic 2 und 4 bekommen keinen Takt: Drahtbrücken GPIO%d↔GPIO%d und GPIO%d↔GPIO%d prüfen.",
@@ -241,8 +241,12 @@ static void diagEvaluate(DiagView& v, bool imuOk, uint8_t imuId, const uint8_t* 
     if (v.a.corr[k] > 0.98f && v.a.rmsDb[PA[k]] > -80 && v.a.rmsDb[PB[k]] > -80 &&
         !strcmp(v.state[PA[k]], "ok") && !strcmp(v.state[PB[k]], "ok"))
       hint(v, "Mic %d und %d liefern fast dasselbe Signal – L/R-Pins prüfen.", PA[k] + 1, PB[k] + 1);
-  if (G.bleState < 0) hint(v, "Bluetooth ließ sich nicht starten – das Gerät läuft ohne BLE. Unter Einstellungen abschalten, wenn du es nicht brauchst.");
-  if (!imuOk) {
+  if (healthState(M_BLE) == ModState::Failed) hint(v, "Bluetooth ließ sich nicht starten – das Gerät läuft ohne BLE. Unter Einstellungen abschalten, wenn du es nicht brauchst.");
+  if (healthState(M_WIFI) == ModState::Failed) hint(v, "WLAN: %s – das Gerät läuft ohne WLAN.", healthNote(M_WIFI));
+  if (healthState(M_BATT) == ModState::Missing && !strcmp(healthNote(M_BATT), "Messleitung GPIO1 offen"))
+    hint(v, "Akkumessung: GPIO1 hängt offen (Teiler R4/R5 fehlt?) – das Gerät schaltet deshalb nie wegen leerem Akku ab.");
+  if (healthState(M_BATT) == ModState::Failed) hint(v, "Akkumessung %s – das Gerät schaltet deshalb nie wegen leerem Akku ab.", healthNote(M_BATT));
+  if (!imuOk && imuBusUp()) {
     bool at69 = false;
     for (int i = 0; i < ni2c; i++) if (i2c[i] == 0x69) at69 = true;
     if (at69) hint(v, "BMI160 antwortet auf 0x69: SAO an GND legen (Firmware erwartet 0x68).");
@@ -266,7 +270,22 @@ size_t apiDiag(char* out, size_t len, bool full) {
     va_list ap; va_start(ap, fmt); int w = vsnprintf(out + n, len - n, fmt, ap); va_end(ap);
     if (w > 0) n += (size_t)w;
   };
-  add("{\"ok\":true,\"fw\":\"%s\",\"uptime\":%lu,\"reset\":\"%s\",", FW_VERSION, (unsigned long)(millis() / 1000), resetName());
+  add("{\"ok\":true,\"fw\":\"%s\",\"elf\":\"%s\",\"uptime\":%lu,\"reset\":\"%s\",", FW_VERSION, healthFirmwareId(),
+      (unsigned long)(millis() / 1000), resetName());
+  {
+    HealthInfo g; healthInfo(&g);
+    char a[120], b[120]; healthModList(g.blocked, a, sizeof(a)); healthModList(g.lastCrashMods, b, sizeof(b));
+    char ja[140], jb[140]; jstr(ja, sizeof(ja), a); jstr(jb, sizeof(jb), b);
+    add("\"guard\":{\"safe\":%s,\"crashes\":%u,\"blocked\":%s,\"last_crash_during\":%s,\"last_was_crash\":%s,\"boots\":%lu},",
+        tf(g.safe), (unsigned)g.crashes, ja, jb, tf(g.lastWasCrash), (unsigned long)g.boots);
+    add("\"modules\":[");
+    for (int m = 0; m < M_COUNT; m++) {
+      char jn[80], jo[80]; jstr(jn, sizeof(jn), healthName((Mod)m)); jstr(jo, sizeof(jo), healthNote((Mod)m));
+      add("%s{\"key\":\"%s\",\"name\":%s,\"state\":\"%s\",\"note\":%s}", m ? "," : "", healthKey((Mod)m), jn,
+          healthStateName(healthState((Mod)m)), jo);
+    }
+    add("],");
+  }
   add("\"audio\":{\"running\":%s,\"age_ms\":%lu,\"rate\":%d,\"bus\":[", tf(v.a.running), (unsigned long)v.age, SAMPLE_RATE);
   for (int b = 0; b < 2; b++)
     add("%s{\"ok\":%s,\"reads\":%lu,\"fails\":%lu,\"sd_pin\":%d}", b ? "," : "", tf(v.busOk[b]),
@@ -279,8 +298,8 @@ size_t apiDiag(char* out, size_t len, bool full) {
         v.a.rmsDb[c], v.a.peakDb[c], v.a.dc[c], v.a.zeroFrac[c], (unsigned long)v.a.clips[c]);
   }
   add("],\"corr\":[%.2f,%.2f,%.2f,%.2f,%.2f,%.2f]},", v.a.corr[0], v.a.corr[1], v.a.corr[2], v.a.corr[3], v.a.corr[4], v.a.corr[5]);
-  add("\"imu\":{\"found\":%s,\"id\":\"0x%02X\",\"acc\":[%.2f,%.2f,%.2f],\"int\":%d,\"upside_down\":%s},",
-      tf(imuOk), id, acc[0], acc[1], acc[2], intPin ? 1 : 0, tf(imuOk && imuUpsideDown()));
+  add("\"imu\":{\"found\":%s,\"bus\":%s,\"id\":\"0x%02X\",\"acc\":[%.2f,%.2f,%.2f],\"int\":%d,\"upside_down\":%s},",
+      tf(imuOk), tf(imuBusUp()), id, acc[0], acc[1], acc[2], intPin ? 1 : 0, tf(imuOk && imuUpsideDown()));
   if (full) {
     add("\"i2c\":[");
     for (int i = 0; i < ni2c; i++) add("%s\"0x%02X\"", i ? "," : "", i2c[i]);
@@ -291,15 +310,17 @@ size_t apiDiag(char* out, size_t len, bool full) {
   static const char* const CN[] = {"rot", "grün", "blau"};
   add("\"led_test\":{\"active\":%s,\"led\":\"%s\",\"color\":\"%s\"},", tf(lt), lt ? LN[tl < 4 ? tl : 3] : "", lt ? CN[tc] : "");
   uint16_t pin = powerAdcPinMv();
-  add("\"power\":{\"batt_mv\":%u,\"adc_pin_mv\":%u,\"chg_pin\":%d,\"usb_host\":%s},",
-      (unsigned)G.battMv, (unsigned)pin, digitalRead(PIN_VBUS_DET), tf(G.usbHost));
+  add("\"power\":{\"batt_mv\":%u,\"adc_pin_mv\":%u,\"chg_pin\":%d,\"usb_host\":%s,\"bench\":%s},",
+      (unsigned)G.battMv, (unsigned)pin, digitalRead(PIN_VBUS_DET), tf(G.usbHost), tf(S.bench));
   add("\"sys\":{\"chip\":\"%s\",\"rev\":%d,\"mhz\":%lu,\"flash_mb\":%lu,\"psram_kb\":%lu,\"psram_free_kb\":%lu,\"heap_free_kb\":%lu,\"heap_min_kb\":%lu,"
       "\"wifi\":\"%s\",\"rssi\":%d,\"ble\":%s},",
       ESP.getChipModel(), (int)ESP.getChipRevision(), (unsigned long)ESP.getCpuFreqMHz(), (unsigned long)(ESP.getFlashChipSize() >> 20),
       (unsigned long)(ESP.getPsramSize() >> 10), (unsigned long)(ESP.getFreePsram() >> 10),
       (unsigned long)(ESP.getFreeHeap() >> 10), (unsigned long)(ESP.getMinFreeHeap() >> 10),
-      G.wifiUp ? "verbunden" : (G.setupMode ? "Einrichtungs-WLAN" : "aus"), G.wifiUp ? (int)WiFi.RSSI() : 0,
-      G.bleState == 1 ? "\"an\"" : G.bleState < 0 ? "\"Start fehlgeschlagen\"" : "\"aus\"");
+      G.wifiUp ? "verbunden" : !healthOk(M_WIFI) ? healthStateName(healthState(M_WIFI)) : (G.setupMode ? "Einrichtungs-WLAN" : "aus"),
+      G.wifiUp ? (int)WiFi.RSSI() : 0,
+      healthState(M_BLE) == ModState::Ok ? "\"an\"" : healthState(M_BLE) == ModState::Failed ? "\"Start fehlgeschlagen\"" :
+      healthState(M_BLE) == ModState::Blocked ? "\"gesperrt\"" : "\"aus\"");
   add("\"hints\":[");
   for (int i = 0; i < v.nh; i++) { char h[220]; jstr(h, sizeof(h), v.hints[i]); add("%s%s", i ? "," : "", h); }
   add("]}");
@@ -321,7 +342,10 @@ size_t apiDiagText(char* out, size_t len) {
     va_list ap; va_start(ap, fmt); int w = vsnprintf(out + n, len - n, fmt, ap); va_end(ap);
     if (w > 0) n += (size_t)w;
   };
-  add("# ---- MicArray Diagnose (Firmware %s, läuft seit %lu s, Start: %s) ----\n", FW_VERSION, (unsigned long)(millis() / 1000), resetName());
+  add("# ---- MicArray Diagnose (Firmware %s / %s, läuft seit %lu s, Start: %s) ----\n", FW_VERSION, healthFirmwareId(),
+      (unsigned long)(millis() / 1000), resetName());
+  for (int m = 0; m < M_COUNT; m++)
+    add("# %-21s %-9s %s\n", healthName((Mod)m), healthStateName(healthState((Mod)m)), healthNote((Mod)m));
   for (int b = 0; b < 2; b++)
     add("# I2S%d: %s  (%lu Blöcke, %lu Zeitüberschreitungen)\n", b, v.busOk[b] ? "läuft" : "FEHLER",
         (unsigned long)v.a.reads[b], (unsigned long)v.a.fails[b]);
@@ -329,7 +353,7 @@ size_t apiDiagText(char* out, size_t len) {
     add("# Mic %d (%3d°, I2S%d %s, GPIO%d): %-12s Pegel %6.1f dBFS  Spitze %6.1f  DC %6.0f  Nullen %3.0f %%\n",
         c + 1, (int)micAngleDeg(c), micBus[c], micSlot[c] ? "R" : "L", DATA_PIN[micBus[c]], v.state[c],
         v.a.rmsDb[c], v.a.peakDb[c], v.a.dc[c], v.a.zeroFrac[c] * 100);
-  add("# BMI160: %s (ID 0x%02X)  x %.2f  y %.2f  z %.2f g  INT1 %d\n", imuOk ? "gefunden" : "FEHLT", id, acc[0], acc[1], acc[2], intPin ? 1 : 0);
+  add("# BMI160: %s (ID 0x%02X)  x %.2f  y %.2f  z %.2f g  INT1 %d\n", imuOk ? "gefunden" : imuBusUp() ? "FEHLT" : "nicht gestartet", id, acc[0], acc[1], acc[2], intPin ? 1 : 0);
   add("# I2C:");
   if (!ni2c) add(" nichts");
   for (int i = 0; i < ni2c; i++) add(" 0x%02X", i2c[i]);
@@ -338,7 +362,7 @@ size_t apiDiagText(char* out, size_t len) {
   add("# %s rev %d, PSRAM %lu kB (%lu frei), Heap %lu kB frei, WLAN %s, Bluetooth %s\n", ESP.getChipModel(), (int)ESP.getChipRevision(),
       (unsigned long)(ESP.getPsramSize() >> 10), (unsigned long)(ESP.getFreePsram() >> 10), (unsigned long)(ESP.getFreeHeap() >> 10),
       G.wifiUp ? "verbunden" : (G.setupMode ? "Einrichtungs-WLAN" : "aus"),
-      G.bleState == 1 ? "an" : G.bleState < 0 ? "Start fehlgeschlagen" : "aus");
+      healthStateName(healthState(M_BLE)));
   for (int i = 0; i < v.nh; i++) add("# Hinweis: %s\n", v.hints[i]);
   if (!v.nh) add("# Keine Auffälligkeiten.\n");
   add("# LED-Test: Befehl LEDTEST\n");

@@ -46,7 +46,8 @@ static void makeName(char* out, size_t len) {
 
 static void storageTask(void*) {
   const uint32_t chunk = SAMPLE_RATE / 10;                    // 100 ms
-  int16_t* buf = (int16_t*)ps_malloc(chunk * NUM_CH * sizeof(int16_t));
+  int16_t* buf = (int16_t*)bigAlloc(chunk * NUM_CH * sizeof(int16_t));
+  if (!buf) { dlog("# SD: kein Speicher – ohne SD-Aufnahme\n"); G.sdOk = false; vTaskDelete(nullptr); }
   uint32_t lastHeaderMs = 0;
   for (;;) {
     if (wantOpen && !isOpen) {

@@ -43,6 +43,9 @@ void requestRecalibration(const char* source); // beim nächsten Klatscher neu k
 void requestBootloader(const char* source);    // Neustart in den Flash-Modus (für das Web-Tool)
 void noteActivity();
 
+// Großer Puffer: ins PSRAM, sonst in den internen Speicher. nullptr, wenn beides fehlt – prüfen!
+inline void* bigAlloc(size_t n) { void* p = ps_malloc(n); return p ? p : malloc(n); }
+
 // Log-Ausgabe über USB (wird unterdrückt, solange Audio über USB läuft)
 void dlog(const char* fmt, ...);
 

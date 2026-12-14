@@ -6,7 +6,7 @@
 //  übernommen und lassen sich danach im Web-Interface ändern (gespeichert im Flash).
 // =====================================================================
 
-#define FW_VERSION         "2.2.1"
+#define FW_VERSION         "2.3"
 #define DEVICE_NAME        "MicArray"        // Gerätekennung = DEVICE_NAME + 4 Stellen der MAC
 
 // ---------- Voreinstellungen (im Web-Interface änderbar) ----------
@@ -87,4 +87,6 @@
 #define BATT_DIVIDER       2.0f       // R4/R5 = 100k/100k
 #define BATT_CUTOFF_MV     3450       // darunter: Aufnahme beenden und schlafen. Der Akku hängt über die Diode am
                                       // 5Vin-Pin am Regler des Boards: unter ~3,45 V sinken die 3,3 V spürbar
+#define BATT_MIN_PLAUSIBLE_MV 2500   // Akkumessung außerhalb davon: unbrauchbar (Pin offen?) -> nie abschalten
+#define BATT_MAX_PLAUSIBLE_MV 4500
 #define VBUS_RECHECK_S     30         // im Schlaf mit USB-Strom: alle 30 s prüfen, ob abgesteckt

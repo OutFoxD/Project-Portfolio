@@ -34,6 +34,7 @@ uint64_t AudioLog::head() {
 }
 
 uint32_t AudioLog::read(uint64_t& pos, int16_t* out, uint32_t maxFrames) {
+  if (!buf_ || !cap_) return 0;
   uint64_t w = head();
   if (pos > w) pos = w;
   // Sicherheitsabstand: Leser darf nicht in den Bereich, der gerade überschrieben wird
@@ -139,16 +140,31 @@ void audioSetCalibration(int offset, const float trimDb[NUM_CH]) {
   calPending = true;
 }
 
+// Puffer werden beim Start angelegt (nicht im Task): fehlt Speicher, meldet audioBegin() das sofort
+static int32_t* b0 = nullptr;
+static int32_t* b1 = nullptr;
+static int16_t* outBuf = nullptr;
+static bool rawOk = false;
+static bool allocBuffers() {
+  const size_t N = BLOCK_FRAMES;
+  if (!b0) b0 = (int32_t*)heap_caps_malloc(N * 2 * sizeof(int32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!b1) b1 = (int32_t*)heap_caps_malloc(N * 2 * sizeof(int32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!outBuf) outBuf = (int16_t*)heap_caps_malloc(N * NUM_CH * sizeof(int16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!b0 || !b1 || !outBuf) return false;
+  // Klatsch-Ringpuffer (32 kB) ins PSRAM: der interne Speicher bleibt für WLAN und Bluetooth
+  rawOk = true;
+  for (int c = 0; c < NUM_CH; c++) {
+    if (!rawRing[c]) rawRing[c] = (float*)heap_caps_malloc(RAWN * sizeof(float), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!rawRing[c]) rawRing[c] = (float*)heap_caps_malloc(RAWN * sizeof(float), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!rawRing[c]) rawOk = false;
+  }
+  if (!rawOk) dlog("# Audio: kein Speicher für die Klatsch-Erkennung – Aufnahme läuft ohne Kalibrierung\n");
+  return true;
+}
+
 static void captureTask(void*) {
   const size_t N = BLOCK_FRAMES;
-  int32_t* b0 = (int32_t*)heap_caps_malloc(N * 2 * sizeof(int32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  int32_t* b1 = (int32_t*)heap_caps_malloc(N * 2 * sizeof(int32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  int16_t* out = (int16_t*)heap_caps_malloc(N * NUM_CH * sizeof(int16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  // Klatsch-Ringpuffer (32 kB) ins PSRAM: der interne Speicher bleibt für WLAN und Bluetooth
-  for (int c = 0; c < NUM_CH; c++) {
-    rawRing[c] = (float*)heap_caps_malloc(RAWN * sizeof(float), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!rawRing[c]) rawRing[c] = (float*)heap_caps_malloc(RAWN * sizeof(float), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  }
+  int16_t* out = outBuf;
   static float dline[NUM_CH][DL] = {};
   int dpos = 0;
   int delay[NUM_CH] = {};
@@ -214,7 +230,7 @@ static void captureTask(void*) {
       int rp = sampleCount % RAWN;
       for (int c = 0; c < NUM_CH; c++) {
         float h = hp[c].run(in[c] * scale);       // gefiltert, ohne Abgleich, nicht begrenzt
-        rawRing[c][rp] = h;
+        if (rawOk) rawRing[c][rp] = h;
         float ah = fabsf(h); if (ah > pk) pk = ah;
         rawSq += (double)h * h;
         dline[c][dpos] = h;                        // Laufzeitausgleich
@@ -260,7 +276,7 @@ static void captureTask(void*) {
     }
 
     // ---- Klatscher suchen (nur während auf Kalibrierung gewartet wird) ----
-    if (calArmed && !calibBusy()) {
+    if (calArmed && rawOk && calibReady() && !calibBusy()) {
       float blkRms = sqrtf((float)(rawSq / (N * NUM_CH)));
       if (postBlocks < 0) {
         bool sudden    = pk > prevPk * 8.0f;          // > 18 dB Sprung zum vorigen Block
@@ -294,16 +310,29 @@ static void captureTask(void*) {
   }
 }
 
-bool audioBegin() {
-  if (!gLog.begin((uint32_t)SAMPLE_RATE * AUDIO_LOG_SECONDS)) return false;
+bool audioBegin(const char** why) {
+  static const char* dummy;
+  if (!why) why = &dummy;
+  *why = "";
+  if (!gLog.ready() && !gLog.begin((uint32_t)SAMPLE_RATE * AUDIO_LOG_SECONDS)) {
+    *why = "kein PSRAM für den Audiopuffer (IDE: OPI PSRAM)"; return false;
+  }
   // Slave zuerst anlegen und starten, dann den Master: beide sehen so denselben ersten WS-Takt
-  if (!initChannel(I2S_NUM_1, I2S_ROLE_SLAVE, PIN_I2S1_SCK_IN, PIN_I2S1_WS_IN, PIN_I2S1_SD, true, &rx1)) return false;
-  if (!initChannel(I2S_NUM_0, I2S_ROLE_MASTER, PIN_I2S0_SCK, PIN_I2S0_WS, PIN_I2S0_SD, true, &rx0)) return false;
+  if (!initChannel(I2S_NUM_1, I2S_ROLE_SLAVE, PIN_I2S1_SCK_IN, PIN_I2S1_WS_IN, PIN_I2S1_SD, true, &rx1)) {
+    *why = "I2S1 lässt sich nicht anlegen"; return false;
+  }
+  if (!initChannel(I2S_NUM_0, I2S_ROLE_MASTER, PIN_I2S0_SCK, PIN_I2S0_WS, PIN_I2S0_SD, true, &rx0)) {
+    i2s_del_channel(rx1); rx1 = nullptr;
+    *why = "I2S0 lässt sich nicht anlegen"; return false;
+  }
   i2s_channel_enable(rx1);
   i2s_channel_enable(rx0);
   delay(120);                                   // INMP441 brauchen ~85 ms nach Taktstart
+  if (!allocBuffers()) { *why = "kein Speicher für die Audio-Puffer"; audioStop(); return false; }
   running = true;
-  if (!captureHandle) xTaskCreatePinnedToCore(captureTask, "capture", 6144, nullptr, 20, &captureHandle, 1);
+  if (!captureHandle && xTaskCreatePinnedToCore(captureTask, "capture", 6144, nullptr, 20, &captureHandle, 1) != pdPASS) {
+    captureHandle = nullptr; running = false; *why = "Audio-Task startet nicht"; audioStop(); return false;
+  }
   return true;
 }
 

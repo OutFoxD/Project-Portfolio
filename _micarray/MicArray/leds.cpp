@@ -88,7 +88,9 @@ static void ledTask(void*) {
 }
 
 void ledsBegin() {
+  if (ledMutex) return;
   ledMutex = xSemaphoreCreateMutex();
+  if (!ledMutex) return;
   strip.begin();
   strip.clear();
   strip.show();
@@ -103,6 +105,7 @@ void ledsBegin() {
 
 void ledsOff() {
   enabled = false;
+  if (!ledMutex) return;                 // nie gestartet (gesperrt / Sicherheitsmodus)
   if (xSemaphoreTake(ledMutex, pdMS_TO_TICKS(100))) {
     strip.clear(); strip.show();
 #if ONBOARD_LED_ENABLE

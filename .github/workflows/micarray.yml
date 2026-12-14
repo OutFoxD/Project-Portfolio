@@ -1,18 +1,23 @@
 # Keeps protofox.at/micarray on the newest MicArray firmware. The page is a web tool that flashes the
 # mic array and changes its settings over USB, straight from Chrome or Edge (Web Serial, ESP Web Tools).
-# The source lives in _micarray/ (folders starting with _ aren't published). On a change there this
-# regenerates the page from _micarray/web/ui.html, compiles the firmware with arduino-cli, puts the four
-# flash parts into micarray/firmware/, commits that to main and re-runs the Pages deploy (a push with
-# the Actions token doesn't start it on its own).
+# The source lives in _micarray/ (folders starting with _ aren't published).
+#
+# 1. test:  host tests – the whole firmware boots on the PC with missing / failing parts (no crash, no
+#           reboot loop), the self-test logic, and the web tool's install flow in Chrome.
+# 2. build: only if the tests pass. Compiles with arduino-cli, boots the real binary in Espressif's
+#           ESP32-S3 emulator (QEMU), and only then – on main – puts the four flash parts into
+#           micarray/firmware/, commits that and re-runs the Pages deploy (a push with the Actions token
+#           doesn't start it on its own). Branches named micarray-* run everything but publish nothing.
 name: Build MicArray firmware
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "micarray-*"]
     paths:                 # only what goes into the page or the firmware
       - "_micarray/MicArray/**"
       - "_micarray/web/**"
       - "_micarray/tools/**"
+      - "_micarray/test/**"
       - "_micarray/site_head.html"
       - ".github/workflows/micarray.yml"
   workflow_dispatch:
@@ -22,16 +27,42 @@ permissions:
   actions: write     # start the Pages deploy
 
 concurrency:
-  group: micarray
+  group: micarray-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   ESP32_CORE: "3.3.13"     # Arduino-ESP32 version the firmware is written for; try 4.x before switching
   ESP32_INDEX: https://espressif.github.io/arduino-esp32/package_esp32_index.json
-  FQBN: esp32:esp32:esp32s3:USBMode=default,CDCOnBoot=cdc,UploadMode=cdc,PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB
+  # USBMode=hwcdc: the ESP's own USB port is the chip's built-in USB serial – the same port for the
+  # firmware and for flashing, and flashing works even when the firmware hangs or crash-loops.
+  FQBN: esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,UploadMode=default,PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Tools for the tests
+        # Chrome itself is already on the runner; Playwright only drives it
+        run: pip install --quiet numpy playwright
+
+      - name: Regenerate the page (the simulator and the browser test use it)
+        run: python3 _micarray/tools/build_ui.py
+
+      - name: Firmware on the PC – unit tests and boot simulation
+        run: sh _micarray/test/run_all.sh
+
+      - name: Web tool in Chrome – connect, install over the same port, check the version
+        run: python3 _micarray/test/webserial/run.py
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -72,6 +103,7 @@ jobs:
             grep -E "error|Error" "$RUNNER_TEMP/build.log" | head -10 | while IFS= read -r l; do echo "::error::$l"; done
             exit 1
           fi
+          grep -iE "warning" "$RUNNER_TEMP/build.log" | grep -v "esp32/hardware" | head -20 || true
           tail -5 "$RUNNER_TEMP/build.log"
 
       - name: Decode a crash backtrace
@@ -83,7 +115,34 @@ jobs:
           A2L=$(find ~/.arduino15/packages/esp32/tools -name 'xtensa-esp32s3-elf-addr2line' | head -1)
           grep -oE '0x4[0-9a-fA-F]{7}' _micarray/tools/backtrace.txt | awk '!seen[$0]++' | xargs "$A2L" -pfiaC -e "$ELF"
 
+      - name: Firmware fingerprint into the manifest
+        # the web tool compares it with what the device reports after installing (same as "ELF file SHA256:")
+        run: |
+          B=_micarray/MicArray/build/esp32.esp32.esp32s3
+          python3 _micarray/tools/fw_fingerprint.py "$B/MicArray.ino.bin" micarray/manifest.json _micarray/webtool/manifest.json
+
+      - name: Boot the real firmware in the ESP32-S3 emulator
+        # QEMU has no mics, motion sensor, LEDs, battery, WiFi or Bluetooth – the firmware has to start anyway
+        # and must not end up in a reboot loop.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          B=_micarray/MicArray/build/esp32.esp32.esp32s3
+          URL=$(gh api repos/espressif/qemu/releases/latest --jq '.assets[] | select(.name | test("xtensa.*x86_64-linux-gnu")) | .browser_download_url' | head -1)
+          echo "QEMU: $URL"
+          curl -sL "$URL" | tar -xJ -C "$RUNNER_TEMP"
+          sudo apt-get install -y -qq libsdl2-2.0-0 libslirp0 libpixman-1-0 > /dev/null
+          QEMU=$(find "$RUNNER_TEMP" -name qemu-system-xtensa -type f | head -1)
+          ESPTOOL=$(find ~/.arduino15/packages/esp32/tools -name 'esptool' -type f -perm -u+x | head -1)
+          BOOT_APP0=$(find ~/.arduino15/packages/esp32/hardware/esp32 -name boot_app0.bin | head -1)
+          PARTS="0x0 $B/MicArray.ino.bootloader.bin 0x8000 $B/MicArray.ino.partitions.bin 0xe000 $BOOT_APP0 0x10000 $B/MicArray.ino.bin"
+          "$ESPTOOL" --chip esp32s3 merge-bin --fill-flash-size 16MB -o "$RUNNER_TEMP/flash.bin" $PARTS ||
+            "$ESPTOOL" --chip esp32s3 merge_bin --fill-flash-size 16MB -o "$RUNNER_TEMP/flash.bin" $PARTS
+          python3 _micarray/tools/qemu_smoke.py "$QEMU" "$RUNNER_TEMP/flash.bin" 150
+
       - name: Put the firmware on the page
+        if: github.ref == 'refs/heads/main'
         run: |
           set -e
           B=_micarray/MicArray/build/esp32.esp32.esp32s3
@@ -94,6 +153,7 @@ jobs:
           ls -l micarray/firmware
 
       - name: Commit and redeploy
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

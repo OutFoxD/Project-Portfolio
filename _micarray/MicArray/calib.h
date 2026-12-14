@@ -11,7 +11,8 @@
 //   • Empfindlichkeit der vier Mics (INMP441/MS3625 streuen bis ±3 dB)
 //   • Grundrauschen des Raums vor dem Klatscher (für die Stille-Erkennung)
 // ---------------------------------------------------------------------
-void   calibBegin();
+bool   calibBegin();               // false: kein Speicher – dann ohne Klatsch-Kalibrierung
+bool   calibReady();
 float* calibBuffer(int ch);        // Fenster rund um den Klatscher (vom Audio-Task befüllt)
 bool   calibBusy();
 void   calibSignal(float bgRms);   // Audio-Task: Fenster ist voll -> auswerten

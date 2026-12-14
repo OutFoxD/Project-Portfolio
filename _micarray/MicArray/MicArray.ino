@@ -30,6 +30,7 @@
 #include "settings.h"
 #include "api.h"
 #include "web.h"
+#include "health.h"
 #include "soc/rtc_cntl_reg.h"
 
 SharedState G;
@@ -60,10 +61,12 @@ static volatile int8_t  setupRequest = -1;     // -1 nichts, 0 zu, 1 auf
 static volatile bool    recalRequest = false;
 static uint32_t         setupSince   = 0;
 static uint32_t         flipSince    = 0;
+static uint8_t          lowBattCount = 0;      // Akku zu leer, so oft in Folge gemessen
+static uint32_t         lastProbeMs  = 0;
 
 // ---------------------------------------------------------------------
 void dlog(const char* fmt, ...) {
-  char buf[200];
+  char buf[320];
   va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
   Serial0.print(buf);                          // COM-Buchse (USB-Seriell-Wandler): immer
   if (G.usbStream || !Serial) return;          // USB-Buchse: nicht in den Audio-Datenstrom
@@ -109,7 +112,7 @@ size_t statusJson(char* out, size_t len) {
     "\"batt_mv\":%u,\"level_dbfs\":%.1f,\"file\":\"%s\",\"session\":%lu}",
     G.recording ? "true" : "false", G.calibrated ? "true" : "false", G.cloud ? "true" : "false",
     G.bleLinked ? "true" : "false", (G.vbus || G.usbHost) ? "true" : "false", G.sdOk ? "true" : "false",
-    (unsigned)G.battMv, audioLevelDbfs(), G.fileName, (unsigned long)G.sessionId);
+    (unsigned)(healthOk(M_BATT) ? G.battMv : 0), audioLevelDbfs(), G.fileName, (unsigned long)G.sessionId);
 }
 
 size_t calibrationJson(char* out, size_t len) {
@@ -123,6 +126,7 @@ size_t calibrationJson(char* out, size_t len) {
 // ---------------------------------------------------------------------
 static void startRecording() {
   if (G.recording) return;
+  if (!healthOk(M_AUDIO)) { dlog("# Aufnahme nicht möglich: Mikrofone (I2S) %s\n", healthStateName(healthState(M_AUDIO))); return; }
   G.sessionId = G.sessionId + 1;
   G.recStartFrame = gLog.head();
   G.recording = true;
@@ -142,71 +146,178 @@ static void stopRecording() {
   storageStop();
 }
 
+// Warten, ohne dass der Watchdog zuschlägt (für Aufräumarbeiten vor Schlaf und Neustart)
+static void waitWhile(bool (*busy)(), int steps) {
+  for (int i = 0; i < steps && busy(); i++) { delay(20); feedLoopWDT(); }
+}
+
+// Schlafen nur, wenn das Gerät wieder aufwachen kann (Doppeltipp braucht den BMI160) – nie am Prüfplatz
+// und nie im Sicherheitsmodus. Sonst bleibt es wach.
+static bool canSleep() { return !S.bench && !healthSafeMode() && healthOk(M_IMU); }
+
 static void shutdownAndSleep(const char* why) {
   dlog("# Ausschalten: %s\n", why);
   stopRecording();
-  for (int i = 0; i < 100 && storageBusy(); i++) delay(20);   // WAV sauber schließen
-  for (int i = 0; i < 250 && wsLinkBusy(); i++) delay(20);    // Rest der Aufnahme an den Server
+  waitWhile(storageBusy, 100);                   // WAV sauber schließen
+  waitWhile(wsLinkBusy, 250);                    // Rest der Aufnahme an den Server
   wsLinkStop();
   G.active = false;
   ledsOff();
   audioStop();                                   // Takt aus -> Mics schlafen
+  bool tap = healthOk(M_IMU);
   imuSetAwake(false);                            // im Schlaf nur Doppeltipp
   imuClearLatch();
   delay(20);
-  if (digitalRead(PIN_IMU_INT) == HIGH) imuClearLatch();
+  if (tap && digitalRead(PIN_IMU_INT) == HIGH) imuClearLatch();
   Serial.flush();
-  powerDeepSleep();
+  Serial0.flush();
+  powerDeepSleep(tap);
+}
+
+// Akkumessung prüfen: Nur mit brauchbarer Messung wird je wegen leerem Akku abgeschaltet.
+static void probeBattery() {
+  uint16_t mv = 0;
+  BattProbe p = powerProbeBattery(&mv);
+  G.battMv = mv;
+  char n[56];
+  switch (p) {
+    case BattProbe::Ok:          healthSet(M_BATT, ModState::Ok); break;
+    case BattProbe::NoBattery:   healthSet(M_BATT, ModState::Missing, "kein Akku (0 V)"); break;
+    case BattProbe::Floating:    healthSet(M_BATT, ModState::Missing, "Messleitung GPIO1 offen"); break;
+    case BattProbe::Implausible: snprintf(n, sizeof(n), "unplausibel (%u mV)", (unsigned)mv);
+                                 healthSet(M_BATT, ModState::Failed, n); break;
+  }
+}
+
+static bool battEmpty() {
+  return healthOk(M_BATT) && !S.bench && !G.vbus && !G.usbHost && G.battMv < BATT_CUTOFF_MV;
+}
+
+static void logGuard() {
+  HealthInfo h; healthInfo(&h);
+  char a[120];
+  if (h.lastWasCrash) {
+    healthModList(h.lastCrashMods, a, sizeof(a));
+    dlog("# Letzter Start endete mit: %s%s%s (%u in Folge)\n", h.lastReset, a[0] ? " – beim Start von " : "", a, (unsigned)h.crashes);
+  }
+  if (h.blocked) {
+    healthModList(h.blocked, a, sizeof(a));
+    dlog("# Startwächter: übersprungen wird %s. Aufheben: Strom weg, RESET-Taste oder Befehl GUARD_CLEAR\n", a);
+  }
+  if (h.safe)
+    dlog("# SICHERHEITSMODUS nach %u Abstürzen: nur USB/COM, Einstellungen und Diagnose. Aufheben: Strom weg, RESET oder GUARD_CLEAR\n",
+         (unsigned)h.crashes);
+}
+
+static void logModules() {
+  char line[300]; size_t n = snprintf(line, sizeof(line), "# Bauteile:");
+  for (int m = M_AUDIO; m < M_COUNT; m++) {
+    const char* note = healthNote((Mod)m);
+    int w = snprintf(line + n, sizeof(line) - n, "%s %s %s%s%s%s", m == M_AUDIO ? "" : " ·", healthName((Mod)m),
+                     healthStateName(healthState((Mod)m)), note[0] ? " (" : "", note, note[0] ? ")" : "");
+    if (w > 0 && (size_t)w < sizeof(line) - n) n += w;
+  }
+  dlog("%s\n", line);
 }
 
 // ---------------------------------------------------------------------
+//  Start: jedes Bauteil ist optional. Der Startwächter (health.h) merkt sich, was gerade startet, und
+//  überspringt es nach einem Absturz beim nächsten Start. Der Watchdog startet neu, wenn etwas hängt.
+// ---------------------------------------------------------------------
 void setup() {
+  healthBegin();
+  enableLoopWDT();                               // hängt etwas > 5 s: Neustart, der Wächter überspringt es dann
   WakeReason reason = powerWakeReason();
   powerBegin();
 
   // Nur zum Prüfen aufgewacht (USB-Strom war beim Einschlafen da)?
   if (reason == WakeReason::TimerCheck) {
-    if (digitalRead(PIN_IMU_INT) == HIGH) reason = WakeReason::DoubleTap;    // genau jetzt getippt
+    if (powerTapPending()) reason = WakeReason::DoubleTap;    // genau jetzt getippt
     else powerQuickSleep();   // USB noch da -> weiterschlafen; abgesteckt -> jetzt auf Einstecken warten
   }
 
+#if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
+  Serial.setTxBufferSize(4096);                  // USB-Buchse des ESP (eingebaute USB-Seriell-Schnittstelle)
+#endif
   Serial.begin(115200);
   Serial0.begin(115200);                         // COM-Buchse: Meldungen + Befehle (ohne Audio-Strom)
-  settingsLoad();
+  logGuard();
+
+  if (healthMayStart(M_NVS)) {
+    healthEnter(M_NVS); settingsLoad(); healthLeave(M_NVS, ModState::Ok);
+  } else settingsDefaults();
+  feedLoopWDT();
+
   G.vbus = powerVbus();
-  G.battMv = powerBatteryMv();
-  if (!G.vbus && G.battMv > 1000 && G.battMv < BATT_CUTOFF_MV) {
+  probeBattery();
+  if (battEmpty()) {
     // Akku leer – außer ein Rechner hängt an der USB-Buchse des ESP (der versorgt das Board dann)
     uint32_t t0 = millis();
     while (!powerUsbHost() && millis() - t0 < 1500) delay(50);
-    if (!powerUsbHost()) {
-      dlog("# Akku leer (%u mV) – schlafe. Ohne Akku am Prüfplatz: GPIO1 an GND legen.\n", (unsigned)G.battMv);
+    G.usbHost = powerUsbHost();
+    if (battEmpty()) {
+      dlog("# Akku leer (%u mV) – schlafe bis zum Einstecken des Ladegeräts. Prüfplatz ohne Akku: Einstellung „Prüfplatz“.\n",
+           (unsigned)G.battMv);
       Serial0.flush();
-      powerDeepSleep();
+      powerDeepSleep(false);
     }
   }
   G.usbHost = powerUsbHost();
+  feedLoopWDT();
 
-  ledsBegin();
+  if (healthMayStart(M_LEDS)) {
+    healthEnter(M_LEDS); ledsBegin(); healthLeave(M_LEDS, ModState::Ok, "angesteuert – sichtbar im LED-Test");
+  }
   G.active = true;
   wakeMs = millis();
   noteActivity();
+  feedLoopWDT();
 
-  imuBegin(reason == WakeReason::PowerOn || reason == WakeReason::Other);
-  imuSetAwake(true);
-  imuClearLatch();                               // Weck-Tipp nicht doppelt zählen
+  if (healthMayStart(M_IMU)) {
+    healthEnter(M_IMU);
+    uint8_t id = 0;
+    bool ok = imuBegin(reason == WakeReason::PowerOn || reason == WakeReason::Other, &id);
+    char n[40]; snprintf(n, sizeof(n), "keine Antwort an 0x68 (ID 0x%02X)", id);
+    healthLeave(M_IMU, ok ? ModState::Ok : ModState::Missing, ok ? "" : n);
+    if (ok) { imuSetAwake(true); imuClearLatch(); }   // Weck-Tipp nicht doppelt zählen
+  }
+  feedLoopWDT();
 
   if (!wifiConfigured()) { G.setupMode = true; setupSince = millis(); }   // erster Start: Einrichtungs-WLAN
-  calibBegin();
-  if (!audioBegin()) dlog("# FEHLER: Audio/PSRAM – PSRAM in der IDE auf 'OPI PSRAM' stellen\n");
+  if (healthMayStart(M_AUDIO)) {
+    healthEnter(M_AUDIO);
+    calibBegin();
+    const char* why = "";
+    bool ok = audioBegin(&why);
+    healthLeave(M_AUDIO, ok ? ModState::Ok : ModState::Failed, why);
+    if (!ok) dlog("# Audio startet nicht: %s – das Gerät läuft ohne Aufnahme weiter\n", why);
+  }
+  feedLoopWDT();
   storageBegin();
-  usbLinkBegin();
-  bleLinkBegin();                                // Bluetooth vor dem WLAN starten (nicht gleichzeitig)
-  wsLinkBegin();
+  usbLinkBegin();                                // Befehle über USB und COM: immer, auch im Sicherheitsmodus
+  feedLoopWDT();
 
-  dlog("# %s (%s) Firmware %s gestartet, Grund: %d, Akku %u mV, Ladegerät %d, USB %d\n", deviceId(), S.name, FW_VERSION,
-       (int)reason, (unsigned)G.battMv, (int)G.vbus, (int)G.usbHost);
-  dlog("# Einrichtung: WLAN \"%s\", Code %s  ·  Web: http://%s.local (Benutzer admin)\n", deviceId(), setupCode(), hostName());
+  if (BLE_ENABLE && S.bleEnable) {               // Bluetooth vor dem WLAN starten (nicht gleichzeitig)
+    if (healthMayStart(M_BLE)) {
+      healthEnter(M_BLE);
+      bleLinkBegin();
+      healthLeave(M_BLE, G.bleState == 1 ? ModState::Ok : ModState::Failed, G.bleState == 1 ? "" : "Start fehlgeschlagen");
+    }
+  } else healthSet(M_BLE, ModState::Off, "in den Einstellungen aus");
+  feedLoopWDT();
+  if (healthMayStart(M_WIFI)) {                 // der Funk startet im WLAN-Task (auch dort überwacht)
+    healthSet(M_WIFI, ModState::Off, "startet im Hintergrund");
+    wsLinkBegin();
+  }
+
+  dlog("# %s (%s) Firmware %s (%s) gestartet, Grund: %d, Akku %u mV, Ladegerät %d, USB %d%s\n", deviceId(), S.name,
+       FW_VERSION, healthFirmwareId(), (int)reason, (unsigned)G.battMv, (int)G.vbus, (int)G.usbHost,
+       healthSafeMode() ? " – SICHERHEITSMODUS" : "");
+  logModules();
+  if (!canSleep())
+    dlog("# Schlafen aus: %s\n", S.bench ? "Prüfplatz" : healthSafeMode() ? "Sicherheitsmodus" : "ohne BMI160 ließe es sich nicht wecken");
+  if (!healthSafeMode())
+    dlog("# Einrichtung: WLAN \"%s\", Code %s  ·  Web: http://%s.local (Benutzer admin)\n", deviceId(), setupCode(), hostName());
   dlog("# Befehle: HILFE · Selbsttest: DIAG\n");
   if (reason == WakeReason::DoubleTap) startRecording();
   if (reason == WakeReason::UsbPlugged && S.recOnUsb) startRecording();
@@ -215,6 +326,7 @@ void setup() {
 // ---------------------------------------------------------------------
 void loop() {
   uint32_t now = millis();
+  healthLoop(now);
 
   // Bewegung / Doppeltipp
   ImuEvents ev = imuPoll();
@@ -234,7 +346,11 @@ void loop() {
 
   // Wünsche aus den Verbindungen / dem Web-Interface
   if (recRequest >= 0) { if (recRequest) startRecording(); else stopRecording(); recRequest = -1; }
-  if (sleepRequest) { sleepRequest = false; shutdownAndSleep("Befehl"); }
+  if (sleepRequest) {
+    sleepRequest = false;
+    if (healthOk(M_IMU) || G.vbus) shutdownAndSleep("Befehl");
+    else dlog("# Schlafen abgelehnt: ohne BMI160 und ohne Ladegerät ließe sich das Gerät nicht wecken\n");
+  }
   if (recalRequest) {
     recalRequest = false;
     G.calibrated = false;                        // rote LED pulsiert wieder
@@ -249,14 +365,14 @@ void loop() {
   if (restartAt && (int32_t)(now - restartAt) > 0) {
     restartAt = 0;
     stopRecording();
-    for (int i = 0; i < 100 && storageBusy(); i++) delay(20);
-    for (int i = 0; i < 250 && wsLinkBusy(); i++) delay(20);
+    waitWhile(storageBusy, 100);
+    waitWhile(wsLinkBusy, 250);
     wsLinkStop();
     ledsOff();
     Serial.flush();
     if (toBootloader) {
-      // ESP32-S3: beim nächsten Start im ROM-Download-Modus bleiben (wie BOOT gedrückt).
-      // Er meldet sich dann als "USB JTAG/serial debug unit" – diesen Port im Web-Tool wählen.
+      // ESP32-S3: beim nächsten Start im ROM-Download-Modus bleiben (wie BOOT gedrückt). Normal nicht nötig:
+      // das Web-Tool startet den Flash-Modus über die USB-Buchse bzw. die COM-Buchse selbst.
       REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
     }
     ESP.restart();
@@ -278,16 +394,22 @@ void loop() {
   G.vbus = vbus; G.usbHost = host;
   if (now - lastBattMs > 5000) {
     lastBattMs = now;
-    G.battMv = powerBatteryMv();
-    if (!G.vbus && !G.usbHost && G.battMv > 1000 && G.battMv < BATT_CUTOFF_MV) {
-      dlog("# Akku %u mV\n", (unsigned)G.battMv);
-      shutdownAndSleep("Akku leer");
+    if (healthOk(M_BATT)) {
+      G.battMv = powerBatteryMv();
+      lowBattCount = battEmpty() ? lowBattCount + 1 : 0;        // 3 Messungen in Folge, nicht ein Ausreißer
+      if (lowBattCount >= 3) {
+        dlog("# Akku %u mV\n", (unsigned)G.battMv);
+        shutdownAndSleep("Akku leer");
+      }
+    } else if (now - lastProbeMs > 60000) {                       // Messung unbrauchbar: ab und zu neu prüfen
+      lastProbeMs = now;
+      probeBattery();
     }
   }
 
   // x min Stille und keine Bewegung -> aus (0 = nie)
   uint32_t last = G.lastActivityMs;               // kann von anderen Tasks gerade neuer sein
-  if (S.idleMin && (int32_t)(now - last) > (int32_t)(S.idleMin * 60000UL)) shutdownAndSleep("Stille und keine Bewegung");
+  if (S.idleMin && canSleep() && (int32_t)(now - last) > (int32_t)(S.idleMin * 60000UL)) shutdownAndSleep("Stille und keine Bewegung");
 
   delay(50);
 }

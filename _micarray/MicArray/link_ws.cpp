@@ -5,6 +5,7 @@
 #include <WebSocketsClient.h>
 #include <algorithm>
 #include "link_ws.h"
+#include "health.h"
 #include "shared.h"
 #include "settings.h"
 #include "audio.h"
@@ -77,13 +78,25 @@ static bool startWs() {
   return true;
 }
 
+// Erster Aufruf von WiFi.mode() startet den Funk – überwacht vom Startwächter
+static bool radioMode(wifi_mode_t m) {
+  static bool first = true;
+  if (!first) return WiFi.mode(m);
+  first = false;
+  healthEnter(M_WIFI);
+  bool ok = WiFi.mode(m);
+  healthLeave(M_WIFI, ok ? ModState::Ok : ModState::Failed, ok ? "" : "Funk startet nicht");
+  if (!ok) dlog("# WLAN startet nicht – das Gerät läuft ohne WLAN weiter\n");
+  return ok;
+}
+
 static void netTask(void*) {
   WiFi.persistent(false);                     // Zugangsdaten liegen in unseren Einstellungen
   WiFi.setHostname(hostName());
   bool apOn = false, staOn = false, services = false, wsOn = false, webOn = false;
   const uint32_t frames = BLOCK_FRAMES;
-  uint8_t* pkt = (uint8_t*)ps_malloc(sizeof(PacketHeader) + frames * NUM_CH * 2);
-  int16_t* pcm = (int16_t*)(pkt + sizeof(PacketHeader));
+  uint8_t* pkt = (uint8_t*)bigAlloc(sizeof(PacketHeader) + frames * NUM_CH * 2);   // fehlt: WLAN geht, Audio-Versand nicht
+  int16_t* pcm = pkt ? (int16_t*)(pkt + sizeof(PacketHeader)) : nullptr;
   uint64_t pos = 0; uint32_t seq = 0;
   uint32_t sentSession = 0;                   // Aufnahme, zu der pos gehört
   bool wasCloud = false, announcedRec = false;
@@ -92,8 +105,9 @@ static void netTask(void*) {
 
   while (runNet) {
     // ---- Einrichtungs-WLAN auf/zu ----
+    if (healthState(M_WIFI) == ModState::Failed) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
     if (G.setupMode && !apOn) {
-      WiFi.mode(WIFI_AP_STA);                 // STA bleibt verbunden; Scannen geht nur mit STA
+      if (!radioMode(WIFI_AP_STA)) continue;  // STA bleibt verbunden; Scannen geht nur mit STA
       WiFi.softAP(deviceId(), setupCode());
       apOn = true;
       dlog("# Einrichtungs-WLAN \"%s\" offen, Code %s -> http://192.168.4.1\n", deviceId(), setupCode());
@@ -105,7 +119,7 @@ static void netTask(void*) {
     }
     // ---- Station ----
     if (wifiConfigured() && !staOn) {
-      if (!apOn) WiFi.mode(WIFI_STA);
+      if (!apOn && !radioMode(WIFI_STA)) continue;
       WiFi.setSleep(G.bleState == 1);         // ohne BLE: kein Modem-Schlaf, gleichmäßiger Durchsatz fürs Audio
                                               // (mit BLE verlangt die Funk-Koexistenz den Modem-Schlaf)
       WiFi.begin(S.wifiSsid, S.wifiPass);
@@ -135,7 +149,7 @@ static void netTask(void*) {
     bool reconnected = G.cloud && !wasCloud;
     wasCloud = G.cloud;
     if (reconnected) announcedRec = false;
-    if (G.cloud && G.recording) {
+    if (G.cloud && G.recording && pkt) {
       // Neue Aufnahme: vom Anfang der Aufnahme senden. Gleiche Aufnahme nach einem WLAN-Aussetzer:
       // 3 s vor der Abrissstelle weitermachen (was im abreißenden TCP-Strom verloren ging, kommt nochmal;
       // der Empfänger verwirft Doppeltes). Der Puffer reicht AUDIO_LOG_SECONDS zurück.
@@ -159,7 +173,7 @@ static void netTask(void*) {
       }
     }
     // Aufnahme beendet (auch wenn das WLAN genau dann weg war): Rest bis zum Ende senden, dann melden
-    if (G.cloud && !G.recording && sentSession && finishedSession != sentSession && sentSession == G.sessionId) {
+    if (pkt && G.cloud && !G.recording && sentSession && finishedSession != sentSession && sentSession == G.sessionId) {
       if (!announcedRec) {                           // nach Wiederverbinden: Empfänger setzt die Datei fort
         uint64_t back = 3ULL * SAMPLE_RATE;
         if (reconnected) pos = pos > G.recStartFrame + back ? pos - back : G.recStartFrame;

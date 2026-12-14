@@ -23,6 +23,11 @@ static const uint8_t R_INT_TAP0    = 0x63;
 static const uint8_t R_INT_TAP1    = 0x64;
 static const uint8_t R_CMD         = 0x7E;
 
+static bool busUp = false;     // I2C gestartet (sonst wird der Bus gar nicht angefasst)
+static bool present = false;   // BMI160 hat sich gemeldet – nur dann arbeiten die Funktionen unten
+bool imuPresent() { return present; }
+bool imuBusUp() { return busUp; }
+
 static bool wr(uint8_t reg, uint8_t val) {
   Wire.beginTransmission(ADDR);
   Wire.write(reg); Wire.write(val);
@@ -36,13 +41,16 @@ static uint8_t rd(uint8_t reg) {
   return Wire.available() ? Wire.read() : 0xFF;
 }
 
-void imuClearLatch() { wr(R_CMD, 0xB1); }   // int_reset
+void imuClearLatch() { if (present) wr(R_CMD, 0xB1); }   // int_reset
 
-bool imuBegin(bool coldStart) {
-  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
-  pinMode(PIN_IMU_INT, INPUT);
-  uint8_t id = rd(R_CHIP_ID);
-  if (id != 0xD1) { dlog("# BMI160 nicht gefunden (ID 0x%02X)\n", id); return false; }
+bool imuBegin(bool coldStart, uint8_t* idOut) {
+  busUp = Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
+  if (busUp) Wire.setTimeOut(20);              // hängender Bus: nicht lange warten
+  pinMode(PIN_IMU_INT, INPUT_PULLDOWN);        // Gegentakt-Ausgang; ohne Sensor bleibt der Pin LOW
+  uint8_t id = busUp ? rd(R_CHIP_ID) : 0xFF;
+  if (idOut) *idOut = id;
+  present = id == 0xD1;
+  if (!present) { dlog("# BMI160 nicht gefunden (ID 0x%02X) – ohne Doppeltipp, Bewegung und Wecken per Tipp\n", id); return false; }
   if (!coldStart) { imuClearLatch(); return true; }   // nach dem Aufwachen läuft er schon richtig
 
   wr(R_CMD, 0xB6); delay(60);                  // Soft-Reset
@@ -62,12 +70,14 @@ bool imuBegin(bool coldStart) {
 }
 
 void imuSetAwake(bool awake) {
+  if (!present) return;
   // Doppeltipp immer, Bewegung nur im Wachzustand (setzt dann nur das Status-Bit)
   wr(R_INT_EN0, awake ? (0x10 | 0x07) : 0x10);
 }
 
 ImuEvents imuPoll() {
   ImuEvents e{false, false};
+  if (!present) return e;
   uint8_t s = rd(R_INT_STATUS0);
   if (s == 0xFF) return e;
   e.doubleTap = s & 0x10;
@@ -77,6 +87,7 @@ ImuEvents imuPoll() {
 }
 
 void imuSetTapThreshold(uint8_t th) {
+  if (!present) return;
   if (th < 4) th = 4;
   if (th > 20) th = 20;
   wr(R_INT_TAP1, th & 0x1F);
@@ -84,8 +95,10 @@ void imuSetTapThreshold(uint8_t th) {
 
 bool imuProbe(uint8_t* chipId, float acc[3], bool* intPin) {
   *intPin = digitalRead(PIN_IMU_INT) == HIGH;
-  *chipId = rd(R_CHIP_ID);
   acc[0] = acc[1] = acc[2] = 0;
+  *chipId = 0;
+  if (!busUp) return false;
+  *chipId = rd(R_CHIP_ID);
   if (*chipId != 0xD1) return false;
   Wire.beginTransmission(ADDR);
   Wire.write(R_ACC_X);
@@ -97,6 +110,7 @@ bool imuProbe(uint8_t* chipId, float acc[3], bool* intPin) {
 
 int i2cScan(uint8_t* found, int max) {
   int n = 0;
+  if (!busUp) return 0;
   for (uint8_t a = 0x08; a < 0x78 && n < max; a++) {
     Wire.beginTransmission(a);
     if (Wire.endTransmission() == 0) found[n++] = a;
@@ -105,6 +119,7 @@ int i2cScan(uint8_t* found, int max) {
 }
 
 bool imuUpsideDown() {
+  if (!present) return false;
   Wire.beginTransmission(ADDR);
   Wire.write(R_ACC_X);
   if (Wire.endTransmission(false) != 0) return false;

@@ -84,6 +84,8 @@ pre#con .tx{color:var(--acc)}pre#con .sys{color:var(--mut)}
 ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
 .banner.err{background:#fee2e2;color:#7f1d1d;border-color:#fca5a5}
 @media (prefers-color-scheme:dark){.banner.err{background:#3b1212;color:#fecaca;border-color:#7f1d1d}}
+.banner.ok{background:#dcfce7;color:#14532d;border-color:#86efac}
+@media (prefers-color-scheme:dark){.banner.ok{background:#12301d;color:#bbf7d0;border-color:#166534}}
 .prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}.prog b{display:block;height:100%;width:0;background:var(--acc)}
 @media print{header,nav,.card:not(#labelCard),.save,#toast,.noprint{display:none!important}main{padding:0}#labelCard{border:0}}
 </style>
@@ -117,24 +119,24 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
 
   <div class="card hide" id="flashCard">
     <h2>Firmware installieren / aktualisieren</h2>
-    <ol style="margin:0 0 10px;padding-left:1.2em">
-      <li>Gerät an der oberen USB-C-Buchse (DATEN) anstecken – am nackten Board die neben 5Vin/GND.</li>
-      <li><b>Flash-Modus:</b> Läuft schon MicArray-Firmware drauf, genügt <i>Flash-Modus starten</i> (Port des Geräts wählen).
-        Beim allerersten Mal: am ESP-Board <b>BOOT</b> halten, <b>RESET</b> kurz drücken, BOOT loslassen.</li>
-      <li><i>Installieren</i> klicken und den Port <b>„USB JTAG/serial debug unit“</b> wählen. Beim ersten Mal „Gerät löschen“ ankreuzen. Danach RESET drücken, falls es nicht von selbst neu startet, und unter „Mit Gerät verbinden“ den <b>neuen</b> Port wählen.</li>
+    <div id="fwRows"></div>
+    <ol style="margin:10px 0 10px;padding-left:1.2em">
+      <li>Gerät per USB anstecken – an der oberen Buchse (DATEN), am nackten Board an der Buchse neben 5Vin/GND oder an der COM-Buchse.</li>
+      <li><b>Installieren</b> klicken. Bist du oben schon verbunden, nimmt es genau diesen Port – kein zweites Auswahlfenster. Sonst einmal den Port wählen.</li>
+      <li>Danach verbindet sich die Seite von selbst wieder und prüft, ob die neue Firmware wirklich läuft.</li>
     </ol>
     <div class="btns">
-      <button class="b" id="bootBtn">Flash-Modus starten</button>
       <span id="ewt" class="hide"><esp-web-install-button manifest="manifest.json">
-        <button slot="activate" class="b pri">Installieren</button>
+        <button slot="activate" class="b pri" id="instBtn">Installieren</button>
         <span slot="unsupported" class="mut">Dieser Browser kann kein Web Serial – Chrome oder Edge nehmen.</span>
         <span slot="not-allowed" class="mut">Flashen geht nur, wenn diese Seite über https läuft.</span>
       </esp-web-install-button></span>
     </div>
-    <p class="mut hide" id="fwOffer" style="margin:10px 0 0"></p>
+    <div class="banner hide" id="fwCheck" style="margin:10px 0 0"></div>
     <p class="mut hide" id="noFw" style="margin:10px 0 0">Hier liegt noch keine Firmware (Ordner firmware/) – siehe Anleitung zum Web-Tool.</p>
   </div>
 
+  <div class="banner err hide" id="safeBanner"></div>
   <div class="banner err hide" id="connBanner"></div>
 
   <div class="banner hide" id="setupBanner">
@@ -187,6 +189,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
         <div class="sw"><div>Klatsch-Kalibrierung<small>bei der ersten Aufnahme nach dem Aufwachen</small></div><input type="checkbox" name="cal"></div>
         <div class="sw"><div>Aufnahme beim Einstecken von USB starten</div><input type="checkbox" name="rec_on_usb"></div>
         <div class="sw"><div>Bluetooth (BLE)<small>Audio an Handy/Rechner ohne WLAN</small></div><input type="checkbox" name="ble"></div>
+        <div class="sw"><div>Prüfplatz<small>nie schlafen und nie wegen leerem Akku abschalten – zum Testen ohne Akku oder Sensor</small></div><input type="checkbox" name="bench"></div>
         <label class="f">Ausschalten nach <span id="idleV"></span> <small>Stille und keine Bewegung</small></label>
         <input type="range" name="idle_min" min="0" max="60" step="1">
       </div>
@@ -258,8 +261,9 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
       <div id="mics"><span class="mut">Warte auf Messwerte …</span></div>
     </div>
     <div class="card hide" id="hintCard"><h2>Hinweise</h2><ul id="hints"></ul></div>
-    <div class="card"><h2>Bauteile</h2><div id="parts"></div>
-      <div class="btns" style="margin-top:10px"><button class="b" id="ledTestBtn">LED-Test</button><button class="b" id="fullBtn">I²C-Bus absuchen</button></div>
+    <div class="card"><h2>Bauteile</h2><div id="mods"></div><div id="parts" style="margin-top:8px"></div>
+      <div class="btns" style="margin-top:10px"><button class="b" id="ledTestBtn">LED-Test</button><button class="b" id="fullBtn">I²C-Bus absuchen</button>
+        <button class="b hide" id="guardBtn" data-cmd="guard_clear" data-confirm="Gesperrte Bauteile freigeben und neu starten? Stürzt es wieder ab, sperrt der Startwächter sie erneut.">Gesperrte Bauteile freigeben</button></div>
       <p class="mut" id="ledTestTxt" style="margin:8px 0 0"></p>
     </div>
     <div class="card"><h2>System</h2><div id="sysRows"></div></div>
@@ -293,12 +297,14 @@ async function http(path, opts) {
   return j;
 }
 // USB-Gerät hinter dem gewählten Port erkennen (Hersteller-/Produkt-ID)
+//  303A:1001 eingebaute USB-Seriell-Schnittstelle des ESP32-S3: Firmware ab 2.3 UND der Flash-Modus (Bootloader)
+//  303A:0002 USB-Buchse mit Firmware bis 2.2 (TinyUSB) – zum Flashen muss der ESP erst in den Flash-Modus
 function usbKind(info) {
   const v = info.usbVendorId, p = info.usbProductId;
   if (v == null) return { kind: '?', id: '', label: 'unbekannt (kein USB-Gerät?)' };
-  const h = x => (x ?? 0).toString(16).toUpperCase().padStart(4, '0'), id = h(v) + ':' + h(p);
-  if (v === 0x303A && p === 0x1001) return { kind: 'rom', id, label: 'ESP im Flash-Modus (Bootloader)' };
-  if (v === 0x303A) return { kind: 'fw', id, label: 'USB-Buchse des ESP' };
+  const id = v.toString(16).padStart(4, '0').toUpperCase() + ':' + p.toString(16).padStart(4, '0').toUpperCase();
+  if (v === 0x303A && p === 0x1001) return { kind: 'esp', id, label: 'USB-Buchse des ESP' };
+  if (v === 0x303A) return { kind: 'tiny', id, label: 'USB-Buchse des ESP (Firmware bis 2.2)' };
   const chips = { 0x1A86: 'CH340/CH343', 0x10C4: 'CP210x', 0x0403: 'FTDI', 0x067B: 'PL2303' };
   if (chips[v]) return { kind: 'com', id, label: `COM-Buchse (USB-Seriell-Wandler ${chips[v]})` };
   return { kind: '?', id, label: 'unbekanntes USB-Gerät' };
@@ -308,38 +314,46 @@ function con(t, cls) {
   p.appendChild(d); while (p.childNodes.length > 500) p.removeChild(p.firstChild);
   p.scrollTop = 1e9;
 }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 let started = false;
 const SER = {
   port: null, writer: null, reader: null, q: {}, buf: '', usb: null, rx: 0, replies: 0, lastReply: 0, fails: 0,
-  async connect() {
+  quiet: false,            // Port wird gerade bewusst abgegeben (Installieren) – keine "getrennt"-Meldung
+  async connect() {        // Port wählen (Fenster des Browsers) und verbinden
     if (!('serial' in navigator)) { toast('Dieser Browser kann kein Web Serial – bitte Chrome oder Edge am Computer', true); return; }
-    try {
-      this.port = await navigator.serial.requestPort();
-      await this.port.open({ baudRate: 115200 });
-    } catch (e) { this.port = null; toast('Nicht verbunden: ' + e.message, true); return; }
-    // DTR setzen: Die USB-Buchse des ESP (TinyUSB) sendet erst, wenn das Terminal „bereit“ meldet.
-    // DTR und RTS gleichzeitig an lösen an der COM-Buchse keinen Reset aus.
-    try { await this.port.setSignals({ dataTerminalReady: true, requestToSend: true }); } catch (e) { }
-    this.usb = usbKind(this.port.getInfo ? this.port.getInfo() : {});
+    let p;
+    try { p = await navigator.serial.requestPort(); } catch (e) { toast('Nicht verbunden: ' + e.message, true); return; }
+    await this.open(p, true);
+  },
+  async open(p, loud) {    // einen schon freigegebenen Port öffnen; true = Firmware antwortet
+    try { await p.open({ baudRate: 115200 }); } catch (e) { if (loud) toast('Nicht verbunden: ' + e.message, true); return false; }
+    this.port = p; this.quiet = false;
+    // DTR setzen: Die USB-Buchse des ESP sendet erst, wenn das Terminal „bereit“ meldet.
+    // DTR und RTS gleichzeitig an lösen weder an der COM-Buchse noch an der USB-Buchse einen Reset aus.
+    try { await p.setSignals({ dataTerminalReady: true, requestToSend: true }); } catch (e) { }
+    this.usb = usbKind(p.getInfo ? p.getInfo() : {});
     this.rx = 0; this.replies = 0; this.lastReply = 0; this.fails = 0; this.q = {}; this.buf = '';
-    this.writer = this.port.writable.getWriter();
-    this.read();
+    this.writer = p.writable.getWriter();
+    this.read(p);
     con(`— verbunden: ${this.usb.label}${this.usb.id ? ' · USB-ID ' + this.usb.id : ''}`, 'sys');
     $('#serialCard').classList.add('hide'); $('#conCard').classList.remove('hide'); $('main').classList.remove('wait');
     connRender();
-    if (this.usb.kind === 'rom') { connProblem(); return; }
-    await this.write('STREAM OFF\n');
-    try { await this.req('info', '', 2500); toast('Verbunden'); start(); } catch (e) { connProblem(); }
+    await this.write('STREAM OFF\n').catch(() => { });
+    try { INFO = await this.req('info', '', 2500); label(); if (loud) toast('Verbunden'); start(); fwRender(); return true; }
+    catch (e) { if (loud) connProblem(); fwRender(); return false; }
   },
   async write(t) { await this.writer.write(new TextEncoder().encode(t)); },
-  async close() {
+  async close(quiet) {     // quiet: zum Installieren abgeben
+    const p = this.port; if (!p) return;
+    this.quiet = !!quiet; this.port = null;
     try { this.reader && await this.reader.cancel(); } catch (e) { }
     try { this.writer && this.writer.releaseLock(); } catch (e) { }
-    try { this.port && await this.port.close(); } catch (e) { }
-    this.port = null;
+    for (let i = 0; i < 20; i++) {          // warten, bis der Lesevorgang den Port freigegeben hat
+      try { await p.close(); break; } catch (e) { if (e.name === 'InvalidStateError' && !p.readable) break; await sleep(50); }
+    }
   },
-  async read() {
-    const dec = new TextDecoder(), r = this.reader = this.port.readable.getReader();
+  async read(p) {
+    const dec = new TextDecoder(), r = this.reader = p.readable.getReader();
     try {
       for (;;) {
         const { value, done } = await r.read(); if (done) break;
@@ -350,10 +364,15 @@ const SER = {
       }
     } catch (e) { } finally {
       try { r.releaseLock(); } catch (e) { }
-      const p = this.port; this.port = null; if (p) p.close().catch(() => { });
-      started = false; con('— Verbindung getrennt', 'sys');
-      $('#serialCard').classList.remove('hide'); $('main').classList.add('wait'); $('#connBanner').classList.add('hide');
-      toast('USB-Verbindung getrennt', true);
+      if (this.port === p) { this.port = null; p.close().catch(() => { }); }
+      started = false;
+      if (this.quiet) con('— Port an den Installer übergeben', 'sys');
+      else {
+        con('— Verbindung getrennt', 'sys');
+        $('#serialCard').classList.remove('hide'); $('main').classList.add('wait'); $('#connBanner').classList.add('hide');
+        toast('USB-Verbindung getrennt', true);
+      }
+      fwRender();
     }
   },
   line(l) {
@@ -372,7 +391,7 @@ const SER = {
       const w = { res }, a = (this.q[tag] = this.q[tag] || []);
       w.t = setTimeout(() => {
         const i = a.indexOf(w); if (i >= 0) a.splice(i, 1);
-        if (++this.fails >= 2) connProblem();
+        if (++this.fails >= 2 && !FLASH.busy) connProblem();
         rej(new Error('Keine Antwort'));
       }, ms || (tag === 'scan' ? 15000 : 5000));
       a.push(w); this.write('@' + tag + (arg ? ' ' + arg : '') + '\n').catch(() => { });
@@ -382,12 +401,12 @@ const SER = {
 function connProblem() {
   const u = SER.usb || {}, nothing = SER.rx === 0;
   const why = {
-    rom: '<b>Flash-Modus:</b> Auf diesem Port läuft nur der Bootloader. RESET am Board drücken, Seite neu laden und beim Verbinden den <b>neuen</b> Port wählen.',
-    com: '<b>COM-Buchse, keine Antwort.</b> Firmware ab 2.2 antwortet auch hier, ältere nur an der USB-Buchse des ESP (neben 5Vin/GND, Rückseite „USB“).',
-    fw: '<b>Keine Antwort von der Firmware.</b> RESET drücken und neu verbinden.',
-    '?': '<b>Keine Antwort.</b> Ist das der richtige Port? Die Firmware antwortet an der USB-Buchse des ESP und (ab 2.2) an der COM-Buchse.'
+    esp: '<b>Keine Antwort von der Firmware.</b> Hängt sie, läuft eine Firmware vor 2.3 oder ist der ESP im Flash-Modus? <i>Installieren</i> geht trotzdem – sonst RESET drücken und neu verbinden.',
+    tiny: '<b>Keine Antwort von der Firmware.</b> RESET drücken und neu verbinden. <i>Installieren</i> geht auch so.',
+    com: '<b>COM-Buchse, keine Antwort.</b> Firmware ab 2.2 antwortet auch hier. <i>Installieren</i> geht an dieser Buchse immer – auch wenn die Firmware hängt.',
+    '?': '<b>Keine Antwort.</b> Ist das der richtige Port? Die Firmware antwortet an der USB-Buchse des ESP und an der COM-Buchse.'
   }[u.kind || '?'];
-  const more = u.kind === 'rom' ? '' : nothing
+  const more = nothing
     ? ' Vom Gerät kommt gar nichts an – läuft überhaupt eine Firmware? Nach RESET zeigt die Konsole unter <i>Diagnose</i> die Startmeldungen (an der COM-Buchse auch die des Bootloaders).'
     : ' Es kommen Daten an, aber keine Antworten der Firmware – was genau, steht unter <i>Diagnose → Konsole</i>.';
   const b = $('#connBanner'); b.innerHTML = why + more; b.classList.remove('hide');
@@ -510,6 +529,7 @@ async function scan() {
   const b = $('#scanBtn'); b.disabled = true; b.textContent = 'Suche …';
   try {
     const n = await API.scan();
+    if (!Array.isArray(n)) throw new Error(n.error || 'Suche nicht möglich');
     $('#nets').innerHTML = n.length ? n.map(x => `<button type="button" class="b" data-ssid="${esc(x.ssid)}"><span>${esc(x.ssid)}${x.open ? ' <span class="mut">(offen)</span>' : ''}</span><span class="mut">${x.rssi} dBm</span></button>`).join('') : '<span class="mut">Keine Netze gefunden</span>';
   } catch (e) { toast(e.message, true); } finally { b.disabled = false; b.textContent = 'Netze suchen'; }
 }
@@ -544,7 +564,18 @@ function upload() {
   x.open('POST', 'update'); x.send(fd);
 }
 
+function safeRender(g) {
+  const b = $('#safeBanner');
+  if (g && g.safe) {
+    b.innerHTML = `<b>Sicherheitsmodus</b>${g.crashes ? ` nach ${g.crashes} Abstürzen` : ' nach mehreren Abstürzen'}: Es laufen nur USB, Einstellungen und Diagnose. Ursache unter <i>Diagnose → Konsole</i>; danach unter <i>Diagnose</i> „Gesperrte Bauteile freigeben“ oder Strom kurz weg.`;
+    b.classList.remove('hide');
+  } else if (g && g.blocked) {
+    b.innerHTML = `Der letzte Start stürzte ab – übersprungen wird: <b>${esc(g.blocked)}</b>. Details unter <i>Diagnose</i>.`;
+    b.classList.remove('hide');
+  } else b.classList.add('hide');
+}
 function label() {
+  if (INFO.safe) safeRender({ safe: true });
   $('#lbName').textContent = INFO.name || INFO.device || 'MicArray';
   $('#lbSsid').textContent = INFO.ap_ssid || ''; $('#lbCode').textContent = INFO.setup_code || '';
   $('#fwV').textContent = INFO.fw || '';
@@ -560,7 +591,7 @@ const ST_CLASS = s => s === 'ok' ? 'ok' : (s === 'übersteuert' || s === 'sehr l
 const ST_COLOR = { ok: 'var(--grn)', warn: '#d97706', err: 'var(--red)' };
 const db = v => Math.max(0, Math.min(100, (v + 100)));
 async function pollDiag(full) {
-  if (diagBusy || (MODE === 'serial' && (!SER.port || (SER.usb && SER.usb.kind === 'rom')))) return;
+  if (diagBusy || (MODE === 'serial' && (!SER.port || !started))) return;
   diagBusy = true;
   try { renderDiag(await API.diag(full)); } catch (e) { } finally { diagBusy = false; }
 }
@@ -576,13 +607,24 @@ function renderDiag(d) {
   $('#hints').innerHTML = d.hints.length ? d.hints.map(h => `<li>${esc(h)}</li>`).join('') : '<li>Keine Auffälligkeiten.</li>';
   $('#hintCard').classList.remove('hide');
   if (d.i2c) lastI2c = d.i2c;
+  if (d.modules) {
+    const MC = { ok: 'ok', aus: 'warn', startet: 'warn', fehlt: 'err', Fehler: 'err', gesperrt: 'err' };
+    $('#mods').innerHTML = rows(d.modules.filter(m => m.key !== 'nvs' || m.state !== 'ok').map(m =>
+      [esc(m.name), `<span class="st ${MC[m.state] || 'warn'}">${esc(m.state)}</span>${m.note ? ` <span class="mut">${esc(m.note)}</span>` : ''}`]));
+  }
+  const g = d.guard || {};
+  $('#guardBtn').classList.toggle('hide', !(g.safe || g.blocked));
+  safeRender(g);
+  const battMod = (d.modules || []).find(m => m.key === 'batt');
   const im = d.imu, pw = d.power, bus = b => b.ok ? `läuft <span class="mut">${b.reads} Blöcke</span>` : `<b style="color:var(--red)">kein Takt / Fehler</b> <span class="mut">${b.fails} Zeitüberschreitungen</span>`;
   $('#parts').innerHTML = rows([
     ['I2S0 (Mic 1 + 3)', a.running ? bus(a.bus[0]) : 'aus'],
     ['I2S1 (Mic 2 + 4)', a.running ? bus(a.bus[1]) : 'aus'],
-    ['BMI160', im.found ? `gefunden <span class="mut">x ${im.acc[0].toFixed(2)} · y ${im.acc[1].toFixed(2)} · z ${im.acc[2].toFixed(2)} g${im.upside_down ? ' · liegt auf dem Kopf' : ''}</span>` : `<b style="color:var(--red)">nicht gefunden</b> <span class="mut">ID ${im.id}</span>`],
+    ['BMI160', !im.bus ? '<span class="mut">nicht gestartet</span>' : im.found ? `gefunden <span class="mut">x ${im.acc[0].toFixed(2)} · y ${im.acc[1].toFixed(2)} · z ${im.acc[2].toFixed(2)} g${im.upside_down ? ' · liegt auf dem Kopf' : ''}</span>` : `<b style="color:var(--red)">nicht gefunden</b> <span class="mut">ID ${im.id}</span>`],
     ['I²C-Bus', lastI2c ? (lastI2c.length ? lastI2c.map(x => x + (x === '0x68' || x === '0x69' ? ' (BMI160)' : '')).join(', ') : '<span style="color:var(--red)">nichts gefunden</span>') : '<span class="mut">noch nicht abgesucht</span>'],
-    ['Akku', pw.batt_mv > 1000 ? `${(pw.batt_mv / 1000).toFixed(2)} V` : '<span class="mut">keiner erkannt</span>', ],
+    ['Akku', battMod && battMod.state !== 'ok' ? `<span class="mut">keine brauchbare Messung${battMod.note ? ' – ' + esc(battMod.note) : ''}</span>`
+      : pw.batt_mv > 1000 ? `${(pw.batt_mv / 1000).toFixed(2)} V` : '<span class="mut">keiner erkannt</span>'],
+    pw.bench ? ['Prüfplatz', 'an <span class="mut">– schläft nie, schaltet nie wegen Akku ab</span>'] : null,
     ['GPIO1 (Akku/2)', pw.adc_pin_mv + ' mV' + (pw.batt_mv <= 1000 ? '' : '')],
     ['GPIO2 (Ladegerät)', pw.chg_pin ? 'HIGH – Ladegerät steckt' : 'LOW'],
     ['Rechner an der USB-Buchse', pw.usb_host ? 'ja' : 'nein']]);
@@ -590,7 +632,9 @@ function renderDiag(d) {
   $('#ledTestTxt').innerHTML = lt.active ? `Jetzt sollte <b>${esc(lt.led)}</b> <b>${esc(lt.color)}</b> leuchten.` : 'Der LED-Test lässt jede LED nacheinander rot, grün und blau leuchten, danach die Board-LED.';
   const y = d.sys;
   $('#sysRows').innerHTML = rows([
-    ['Firmware', d.fw], ['Läuft seit', dur(d.uptime)], ['Letzter Start', esc(d.reset)],
+    ['Firmware', esc(d.fw) + (d.elf ? ` <span class="mut">${esc(d.elf)}</span>` : '')], ['Läuft seit', dur(d.uptime)],
+    ['Letzter Start', esc(d.reset) + (g.last_was_crash && g.last_crash_during ? ` <span class="mut">beim Start von ${esc(g.last_crash_during)}</span>` : '') +
+      (g.crashes ? ` <span class="mut">· ${g.crashes} Absturz/Abstürze in Folge</span>` : '')],
     ['Chip', `${esc(y.chip)} rev ${y.rev} · ${y.mhz} MHz · ${y.flash_mb} MB Flash`],
     ['PSRAM', y.psram_kb ? `${y.psram_free_kb} kB frei von ${y.psram_kb} kB` : '<b style="color:var(--red)">nicht erkannt</b>'],
     ['Arbeitsspeicher', `${y.heap_free_kb} kB frei <span class="mut">(Minimum ${y.heap_min_kb} kB)</span>`],
@@ -635,30 +679,119 @@ function conSend() {
 $('#conSend').onclick = conSend;
 $('#conIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); conSend(); } });
 
-async function toBootloader() {
-  if (!('serial' in navigator)) { toast('Dieser Browser kann kein Web Serial – bitte Chrome oder Edge', true); return; }
-  try {
-    if (SER.port) { await SER.write('BOOTLOADER\n'); }
-    else {
-      const p = await navigator.serial.requestPort(); await p.open({ baudRate: 115200 });
-      const w = p.writable.getWriter(); await w.write(new TextEncoder().encode('BOOTLOADER\n')); w.releaseLock();
-      setTimeout(() => p.close().catch(() => { }), 300);
-    }
-    toast('Gerät startet im Flash-Modus – jetzt „Installieren“');
-  } catch (e) { toast('Nicht verbunden: ' + e.message, true); }
+// ---------------- Firmware installieren (ESP Web Tools) ----------------
+// Ein Port für alles: Ist die Seite schon verbunden, bekommt der Installer genau diesen Port (kein zweites
+// Auswahlfenster). Danach verbindet sich die Seite wieder und prüft an der Firmware-Kennung (ELF-SHA256,
+// wie im Startprotokoll), ob wirklich die neue Firmware läuft.
+const FW = { version: '', elf: '' };          // was hier zum Installieren liegt (manifest.json)
+const FLASH = { busy: false, port: null, ids: null, before: null };
+const fwShort = v => String(v || '').split(' ')[0];
+function fwRender() {
+  if (MODE !== 'serial') return;
+  const dev = SER.port && started && INFO.fw ? INFO : null;
+  const here = FW.version ? `${esc(FW.version)}` : '<span class="mut">…</span>';
+  let state = '';
+  if (dev) {
+    const same = FW.elf && dev.elf ? FW.elf === dev.elf : fwShort(FW.version) === dev.fw;
+    state = same ? ' <span class="mut">– das Gerät ist aktuell</span>' : '';
+    $('#instBtn').textContent = same ? 'Neu installieren' : `${fwShort(FW.version) || 'Firmware'} installieren`;
+  } else $('#instBtn').textContent = 'Installieren';
+  $('#fwRows').innerHTML = rows([
+    ['Auf dem Gerät', dev ? `${esc(dev.fw)}${dev.elf ? ` <span class="mut">${esc(dev.elf)}</span>` : ''}${state}`
+      : SER.port ? '<span class="mut">antwortet nicht – Installieren geht trotzdem</span>' : '<span class="mut">nicht verbunden</span>'],
+    ['Hier zum Installieren', here + (FW.elf ? ` <span class="mut">${esc(FW.elf)}</span>` : '')]]);
 }
+function fwCheck(html, kind) {
+  const b = $('#fwCheck'); b.innerHTML = html; b.className = 'banner' + (kind === 'err' ? ' err' : kind === 'ok' ? ' ok' : '');
+  b.style.margin = '10px 0 0';
+}
+const sameIds = (p, ids) => { const i = p.getInfo(); return ids && i.usbVendorId === ids.usbVendorId && i.usbProductId === ids.usbProductId; };
+const isRomPort = p => { const i = p.getInfo(); return i.usbVendorId === 0x303A && i.usbProductId === 0x1001; };
+
+// Firmware bis 2.2 an der USB-Buchse des ESP: erst in den Flash-Modus schicken. Der ESP meldet sich dann als
+// "USB JTAG/serial debug unit" (neuer Port). Einmalig fragt der Browser danach, später kennt er ihn.
+async function tinyToRom(requestPort) {
+  await SER.write('BOOTLOADER\n').catch(() => { });
+  await SER.close(true);
+  for (let i = 0; i < 12; i++) {
+    await sleep(250);
+    const p = (await navigator.serial.getPorts()).find(isRomPort);
+    if (p) return p;
+  }
+  fwCheck('Einmalig: Der ESP ist jetzt im Flash-Modus und meldet sich als neuer Port <b>„USB JTAG/serial debug unit“</b> – im Fenster wählen. Ab Firmware 2.3 ist es immer derselbe Port.');
+  return requestPort({ filters: [{ usbVendorId: 0x303A, usbProductId: 0x1001 }] });
+}
+
+// Der Installer fragt den Browser nach einem Port – für genau diesen einen Aufruf antworten wir selbst.
+function handOverPort() {
+  const ser = navigator.serial, orig = ser.requestPort.bind(ser);
+  ser.requestPort = async opts => {
+    delete ser.requestPort;                        // nur dieses eine Mal
+    let p;
+    FLASH.before = SER.port && started ? { fw: INFO.fw, elf: INFO.elf } : null;
+    if (SER.port) {
+      const kind = SER.usb && SER.usb.kind;
+      FLASH.ids = SER.port.getInfo();
+      if (kind === 'tiny') p = await tinyToRom(orig);
+      else { p = SER.port; await SER.close(true); }
+    } else {
+      p = await orig(opts);                        // noch nicht verbunden: einmal wählen
+      FLASH.ids = p.getInfo();
+    }
+    FLASH.busy = true; FLASH.port = p;
+    fwCheck('Installation läuft im Fenster des Installers. Danach verbindet sich die Seite wieder und prüft die Firmware.');
+    return p;
+  };
+}
+
+// Nach dem Schließen des Installer-Fensters: Port wieder öffnen und die Firmware fragen
+async function afterFlash() {
+  if (!FLASH.busy) return;
+  fwCheck('Verbinde wieder und prüfe die Firmware …');
+  let answered = false;
+  for (let i = 0; i < 40 && !answered; i++) {        // ~25 s: Neustart des ESP, USB meldet sich neu an
+    await sleep(i ? 600 : 300);
+    const ports = await navigator.serial.getPorts();
+    const p = ports.find(x => x === FLASH.port && !x.readable) || ports.find(x => sameIds(x, FLASH.ids) && !x.readable) ||
+              ports.find(x => isRomPort(x) && !x.readable);
+    if (!p) continue;
+    answered = await SER.open(p, false);
+    if (!answered && SER.port) await SER.close(true);  // Firmware startet noch – gleich nochmal
+  }
+  FLASH.busy = false;
+  if (!answered) {
+    fwCheck('Nach dem Installieren antwortet keine Firmware. RESET am Board drücken und oben neu verbinden – die Konsole unter <i>Diagnose</i> zeigt dann die Startmeldungen.', 'err');
+    $('#serialCard').classList.remove('hide');
+    return;
+  }
+  const dev = INFO, want = FW.elf, wantV = fwShort(FW.version);
+  const ok = want && dev.elf ? dev.elf === want : dev.fw === wantV;
+  const before = FLASH.before;
+  if (ok) fwCheck(`✓ Firmware <b>${esc(dev.fw)}</b>${dev.elf ? ` (${esc(dev.elf)})` : ''} läuft – Installation geprüft.`, 'ok');
+  else if (before && (before.elf ? before.elf === dev.elf : before.fw === dev.fw))
+    fwCheck(`Auf dem Gerät läuft weiter die alte Firmware ${esc(dev.fw)}${dev.elf ? ` (${esc(dev.elf)})` : ''}. Wurde die Installation abgebrochen? Nochmal <i>Installieren</i>.`, 'err');
+  else fwCheck(`✗ Das Gerät meldet Firmware ${esc(dev.fw)}${dev.elf ? ` (${esc(dev.elf)})` : ''}, erwartet war ${esc(FW.version)}${want ? ` (${esc(want)})` : ''}. Seite mit Strg+F5 neu laden und nochmal installieren.`, 'err');
+  fwRender();
+}
+
 async function setupFlash() {
   $('#flashCard').classList.remove('hide');
-  $('#bootBtn').onclick = toBootloader;
+  fwRender();
   let ok = false;
   try { ok = (await fetch('firmware/MicArray.ino.bin', { method: 'HEAD', cache: 'no-store' })).ok; } catch (e) { }
   if (!ok) { $('#noFw').classList.remove('hide'); return; }
   try {          // welche Version liegt hier? (dieselbe Adresse wie der Installieren-Knopf)
     const m = await (await fetch($('esp-web-install-button').getAttribute('manifest'), { cache: 'no-store' })).json();
-    $('#fwOffer').textContent = 'Hier liegt Firmware ' + m.version + '.'; $('#fwOffer').classList.remove('hide');
+    FW.version = m.version || ''; FW.elf = m.micarray_elf || '';
   } catch (e) { }
+  fwRender();
   $('#ewt').classList.remove('hide');
-  $('#ewt').addEventListener('click', () => SER.close(), true);   // Port freigeben, bevor das Installieren ihn öffnet
+  // vor dem Installer an der Reihe (Capture): Port übergeben statt neu wählen lassen
+  $('#ewt').addEventListener('click', () => { if ('serial' in navigator && !FLASH.busy) handOverPort(); }, true);
+  // Installer-Fenster zu -> wieder verbinden und prüfen
+  new MutationObserver(ms => {
+    for (const m of ms) for (const n of m.removedNodes) if (n.nodeName === 'EWT-INSTALL-DIALOG') afterFlash();
+  }).observe(document.body, { childList: true });
   import('https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module').catch(() => toast('ESP Web Tools nicht geladen (offline?)', true));
 }
 
@@ -666,7 +799,7 @@ if (MODE === 'serial') {
   $('#serialCard').classList.remove('hide'); $('main').classList.add('wait'); setupFlash();
   $('#otaCard').classList.add('hide');
 } else start();
-setInterval(() => { if (MODE === 'http' || (SER.port && SER.usb && SER.usb.kind !== 'rom')) poll(); }, 2000);
+setInterval(() => { if (MODE === 'http' || (SER.port && started)) poll(); }, 2000);
 setInterval(() => { if (tab === 'diag') { connRender(); if (MODE === 'http' || (SER.port && started)) pollDiag(false); } }, 600);
 </script>
 </body>
