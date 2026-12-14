@@ -26,6 +26,23 @@ bool audioBegin();          // I2S0 (Master, Mic 1+3) + I2S1 (Slave, Mic 2+4) st
 void audioStop();           // Takt aus -> Mics schlafen
 float audioLevelDbfs();     // aktueller Pegel (für Anzeige/Debug)
 
+// Diagnose: Rohwerte je Mic über ~250 ms (vor Laufzeitausgleich und Pegelabgleich) und Zustand der I2S-Busse
+struct AudioDiag {
+  uint32_t seq;               // zählt hoch, solange gemessen wird (0 = noch nie)
+  uint32_t ms;                // millis() der letzten Messung
+  float    rmsDb[NUM_CH];     // Effektivwert nach dem Hochpass, dBFS (16-bit-Skala)
+  float    peakDb[NUM_CH];    // Spitze nach dem Hochpass, dBFS
+  float    dc[NUM_CH];        // Gleichanteil der Rohwerte (16-bit-Skala)
+  float    zeroFrac[NUM_CH];  // Anteil der Rohwerte, die exakt 0 sind
+  bool     stuck[NUM_CH];     // alle Rohwerte gleich (Mic liefert nichts oder hängt)
+  uint32_t clips[NUM_CH];     // Samples, die in der Aufnahme am Anschlag wären
+  float    corr[6];           // Korrelation der Paare 1-2, 1-3, 1-4, 2-3, 2-4, 3-4
+  uint32_t winFails[2];       // Zeitüberschreitungen je Bus im Messfenster
+  uint32_t reads[2], fails[2];   // je Bus seit dem Start: Blöcke gelesen / Zeitüberschreitungen
+  bool     running;
+};
+bool audioDiag(AudioDiag* d);     // false, solange noch keine Messung vorliegt
+
 // Klatsch-Kalibrierung
 void audioArmCalibration(bool on);        // auf Klatscher warten
 // Versatz von I2S1 (Mic 2/4) gegenüber I2S0 (Mic 1/3) in Samples (+ = I2S1 kommt später)

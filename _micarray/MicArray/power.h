@@ -6,6 +6,7 @@ enum class WakeReason : uint8_t { PowerOn, DoubleTap, UsbPlugged, TimerCheck, Ot
 WakeReason powerWakeReason();   // warum sind wir aufgewacht?
 void powerBegin();
 uint16_t powerBatteryMv();
+uint16_t powerAdcPinMv();   // Spannung direkt am GPIO1 (Akku/2), für die Diagnose
 bool powerVbus();        // Ladegerät an der Ladebuchse (TP4056)
 bool powerUsbHost();     // Rechner an der USB-Buchse des ESP angemeldet (und nicht im Ruhezustand)
 // Strom von außen da? (dann kein Abschalten wegen leerem Akku)

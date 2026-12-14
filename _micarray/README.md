@@ -150,7 +150,9 @@ Der Server kann `{"cmd":"start"}`, `{"cmd":"stop"}`, `{"cmd":"sleep"}`, `{"cmd":
 
 **HTTP** (Web-Interface, Basic Auth `admin`): `GET /api/status`, `GET /api/info`, `GET|POST /api/settings`, `POST /api/cmd?c=rec_on|rec_off|recal|forget_cal|identify|sleep|restart|setup_on|setup_off|factory`, `GET /api/scan`, `GET /api/files`, `GET /dl?f=<datei>`, `POST /api/del?f=<datei>`, `POST /update`.
 
-**USB** (Textzeilen): `STREAM ON`, `STREAM OFF`, `REC ON`, `REC OFF`, `SLEEP`, `RESTART`, `STATUS`, `SETUP`, `CODE`, `GET`, `SET <schlüssel> <wert>`, `BOOTLOADER` (Neustart in den Flash-Modus); für die Einstellungsseite `@status`, `@info`, `@settings`, `@set k=v&…`, `@cmd <befehl>`, `@scan` → Antwort `@<tag> <json>`.
+**USB** (Textzeilen, an der USB-Buchse des ESP **und ab 2.2 auch an der COM-Buchse**, 115200 Baud): `STREAM ON`, `STREAM OFF` (Audio-Strom nur an der USB-Buchse), `REC ON`, `REC OFF`, `SLEEP`, `RESTART`, `STATUS`, `SETUP`, `CODE`, `GET`, `SET <schlüssel> <wert>`, `BOOTLOADER` (Neustart in den Flash-Modus), `DIAG` (Selbsttest als Text), `LEDTEST`, `HILFE`; für die Einstellungsseite `@status`, `@info`, `@settings`, `@set k=v&…`, `@cmd <befehl>`, `@scan`, `@diag [full]` → Antwort `@<tag> <json>`. Im WLAN: `GET /api/diag[?full=1]`.
+
+**Selbsttest (Tab „Diagnose“ bzw. `DIAG`):** Pegel jedes Mics live (Balken), Zustand je Mic (ok / stumm / klemmt / übersteuert / sehr leise / unplausibel / kein Takt), beide I2S-Busse, BMI160 mit Beschleunigung, I²C-Bus, LED-Test (jede LED rot/grün/blau, dann die Board-LED), Akku-/Ladegerät-Pins, PSRAM, Speicher, Grund des letzten Starts – und Hinweise, was zu prüfen ist (z. B. „Mic 3 liefert nur Nullen, Mic 1 am selben Datenpin läuft: L/R von Mic 3 muss an 3V3“). Fehlt der Takt an I2S1 (Drahtbrücken GPIO4↔15, 5↔16), läuft die Aufnahme mit Mic 1/3 weiter.
 
 **BLE**: Service `8e7f0001-4d41-4b45-9b51-4d4943415252` · Audio `…0002` (notify) · Befehl `…0003` (write: `REC ON`, `REC OFF`, `SLEEP`, `STATUS`) · Status `…0004` (read/notify, JSON). Der ESP32-S3 kann nur Bluetooth LE, kein klassisches Bluetooth-Audio.
 

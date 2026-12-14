@@ -90,6 +90,10 @@ static void routes() {
     if (!auth()) return;
     char js[200]; apiCommand(server->arg("c").c_str(), js, sizeof(js)); sendJson(200, js);
   });
+  server->on("/api/diag", HTTP_GET, [] {
+    if (!auth()) return;
+    static char js[4096]; apiDiag(js, sizeof(js), server->hasArg("full")); sendJson(200, js);
+  });
   server->on("/api/scan", HTTP_GET, [] {
     if (!auth()) return;
     static char js[2600]; apiScan(js, sizeof(js)); sendJson(200, js);

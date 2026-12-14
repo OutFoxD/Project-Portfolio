@@ -7,7 +7,10 @@
 #include "calib.h"
 #include "leds.h"
 #include "imu_bmi160.h"
+#include "power.h"
+#include "pins.h"
 #include <WiFi.h>
+#include <esp_system.h>
 
 static const char* tf(bool b) { return b ? "true" : "false"; }
 
@@ -118,6 +121,7 @@ size_t apiCommand(const char* c, char* out, size_t len) {
   else if (!strcmp(c, "recal"))      { requestRecalibration("web");    msg = "Bitte einmal mittig über dem Gerät klatschen"; }
   else if (!strcmp(c, "forget_cal")) { calibForget(); requestRecalibration("web"); msg = "Gespeicherte Kalibrierung gelöscht"; }
   else if (!strcmp(c, "identify"))   { ledsFlash(255, 255, 255, 6);    msg = "LEDs blinken"; }
+  else if (!strcmp(c, "ledtest"))    { ledsTest(); msg = "LED-Test: jede LED rot, grün, blau, dann die Board-LED"; }
   else if (!strcmp(c, "sleep"))      { requestSleep("web");            msg = "Gerät schläft gleich"; }
   else if (!strcmp(c, "restart"))    { requestRestart("web");          msg = "Neustart"; }
   else if (!strcmp(c, "setup_on"))   { requestSetupMode(true, "web");  msg = "Einrichtungs-WLAN geöffnet"; }
@@ -147,4 +151,194 @@ size_t apiScan(char* out, size_t len) {
   WiFi.scanDelete();
   o += snprintf(out + o, len - o, "]");
   return o;
+}
+
+
+// =====================================================================
+//  Selbsttest / Diagnose
+// =====================================================================
+static const char* resetName() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:   return "Einschalten";
+    case ESP_RST_SW:        return "Neustart (Software)";
+    case ESP_RST_PANIC:     return "Absturz";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:       return "Watchdog";
+    case ESP_RST_DEEPSLEEP: return "Aufwachen";
+    case ESP_RST_BROWNOUT:  return "Unterspannung";
+    case ESP_RST_EXT:       return "RESET-Taste";
+    case ESP_RST_USB:       return "USB";
+    default:                return "anderer";
+  }
+}
+
+static const int   micBus[NUM_CH]  = MIC_BUS;
+static const int   micSlot[NUM_CH] = MIC_SLOT;
+static const float micAng[NUM_CH]  = MIC_ANGLES_DEG;
+static float micAngleDeg(int c) { return micAng[c]; }
+static const char* const SIDE[2] = {"L/R an GND", "L/R an 3V3"};
+static const int DATA_PIN[2] = {PIN_I2S0_SD, PIN_I2S1_SD};
+
+struct DiagView {
+  AudioDiag a; bool have; uint32_t age;
+  bool busOk[2];
+  const char* state[NUM_CH];
+  char hints[8][170]; int nh;
+};
+
+static void hint(DiagView& v, const char* fmt, ...) {
+  if (v.nh >= 8) return;
+  va_list ap; va_start(ap, fmt); vsnprintf(v.hints[v.nh++], sizeof(v.hints[0]), fmt, ap); va_end(ap);
+}
+
+static void diagEvaluate(DiagView& v, bool imuOk, uint8_t imuId, const uint8_t* i2c, int ni2c, bool scanned) {
+  v.have = audioDiag(&v.a);
+  v.age = v.have ? millis() - v.a.ms : 0;
+  v.nh = 0;
+  bool fresh = v.have && v.age < 1500;
+  for (int b = 0; b < 2; b++) v.busOk[b] = fresh && v.a.winFails[b] == 0;
+  for (int c = 0; c < NUM_CH; c++) {
+    const char* st;
+    if (!v.a.running)              st = "aus";
+    else if (!fresh)               st = "keine Daten";
+    else if (!v.busOk[micBus[c]])  st = "kein Takt";
+    else if (v.a.stuck[c])         st = v.a.zeroFrac[c] > 0.99f ? "stumm" : "klemmt";
+    else if (v.a.rmsDb[c] > -6.0f) st = "unplausibel";   // Vollaussteuerung ohne Ton: Datenleitung offen
+    else if (v.a.clips[c] > 0)     st = "übersteuert";
+    else if (v.a.rmsDb[c] < -88.0f) st = "sehr leise";
+    else                           st = "ok";
+    v.state[c] = st;
+  }
+  // Hinweise
+  if (!v.a.running) hint(v, "Audio ist aus (Gerät schläft gleich oder PSRAM fehlt – in der IDE 'OPI PSRAM').");
+  else if (!fresh) hint(v, "Von I2S0 kommen keine Daten: Takt GPIO%d/%d und die Versorgung der Mics prüfen.", PIN_I2S0_SCK, PIN_I2S0_WS);
+  if (fresh && !v.busOk[1])
+    hint(v, "Mic 2 und 4 bekommen keinen Takt: Drahtbrücken GPIO%d↔GPIO%d und GPIO%d↔GPIO%d prüfen.",
+         PIN_I2S0_SCK, PIN_I2S1_SCK_IN, PIN_I2S0_WS, PIN_I2S1_WS_IN);
+  for (int b = 0; b < 2 && fresh; b++) {
+    if (!v.busOk[b]) continue;
+    int m[2], k = 0;
+    for (int c = 0; c < NUM_CH; c++) if (micBus[c] == b) m[k++] = c;
+    if (k < 2) continue;
+    bool s0 = !strcmp(v.state[m[0]], "stumm"), s1 = !strcmp(v.state[m[1]], "stumm");
+    if (s0 && s1)
+      hint(v, "Mic %d und %d (Daten an GPIO%d) liefern nur Nullen: Datenleitung, 3V3/GND der beiden Mics prüfen.",
+           m[0] + 1, m[1] + 1, DATA_PIN[b]);
+    else for (int j = 0; j < 2; j++) if (j ? s1 : s0) {
+      int x = m[j], y = m[1 - j];
+      hint(v, "Mic %d liefert nur Nullen, Mic %d am selben Datenpin GPIO%d läuft: Bei Mic %d muss %s – sonst sprechen beide auf derselben Seite.",
+           x + 1, y + 1, DATA_PIN[b], x + 1, SIDE[micSlot[x]]);
+    }
+  }
+  for (int c = 0; c < NUM_CH && fresh; c++) {
+    if (!strcmp(v.state[c], "klemmt"))      hint(v, "Mic %d: der Wert ändert sich nicht – Takt (SCK/WS) am Mic prüfen.", c + 1);
+    if (!strcmp(v.state[c], "unplausibel")) hint(v, "Mic %d: Vollaussteuerung ohne Ton – Datenleitung offen oder Wackelkontakt?", c + 1);
+    if (!strcmp(v.state[c], "sehr leise"))  hint(v, "Mic %d ist leiser als sein eigenes Rauschen – Schallloch frei? Lötstellen?", c + 1);
+  }
+  static const uint8_t PA[6] = {0, 0, 0, 1, 1, 2}, PB[6] = {1, 2, 3, 2, 3, 3};
+  for (int k = 0; k < 6 && fresh; k++)
+    if (v.a.corr[k] > 0.98f && v.a.rmsDb[PA[k]] > -80 && v.a.rmsDb[PB[k]] > -80 &&
+        !strcmp(v.state[PA[k]], "ok") && !strcmp(v.state[PB[k]], "ok"))
+      hint(v, "Mic %d und %d liefern fast dasselbe Signal – L/R-Pins prüfen.", PA[k] + 1, PB[k] + 1);
+  if (!imuOk) {
+    bool at69 = false;
+    for (int i = 0; i < ni2c; i++) if (i2c[i] == 0x69) at69 = true;
+    if (at69) hint(v, "BMI160 antwortet auf 0x69: SAO an GND legen (Firmware erwartet 0x68).");
+    else hint(v, "BMI160 nicht gefunden (ID 0x%02X): SDA GPIO%d, SCL GPIO%d, 3V3, GND prüfen%s.", imuId, PIN_I2C_SDA, PIN_I2C_SCL,
+              scanned && ni2c == 0 ? " – am I2C-Bus antwortet gar nichts" : "");
+  }
+}
+
+size_t apiDiag(char* out, size_t len, bool full) {
+  uint8_t id; float acc[3]; bool intPin;
+  bool imuOk = imuProbe(&id, acc, &intPin);
+  uint8_t i2c[16]; int ni2c = full ? i2cScan(i2c, 16) : 0;
+  DiagView* vp = (DiagView*)malloc(sizeof(DiagView));     // Web und USB können gleichzeitig fragen
+  if (!vp) return snprintf(out, len, "{\"ok\":false,\"error\":\"kein Speicher\"}");
+  DiagView& v = *vp;
+  diagEvaluate(v, imuOk, id, i2c, ni2c, full);
+
+  size_t n = 0;
+  auto add = [&](const char* fmt, ...) {
+    if (n >= len) return;
+    va_list ap; va_start(ap, fmt); int w = vsnprintf(out + n, len - n, fmt, ap); va_end(ap);
+    if (w > 0) n += (size_t)w;
+  };
+  add("{\"ok\":true,\"fw\":\"%s\",\"uptime\":%lu,\"reset\":\"%s\",", FW_VERSION, (unsigned long)(millis() / 1000), resetName());
+  add("\"audio\":{\"running\":%s,\"age_ms\":%lu,\"rate\":%d,\"bus\":[", tf(v.a.running), (unsigned long)v.age, SAMPLE_RATE);
+  for (int b = 0; b < 2; b++)
+    add("%s{\"ok\":%s,\"reads\":%lu,\"fails\":%lu,\"sd_pin\":%d}", b ? "," : "", tf(v.busOk[b]),
+        (unsigned long)v.a.reads[b], (unsigned long)v.a.fails[b], DATA_PIN[b]);
+  add("],\"mics\":[");
+  for (int c = 0; c < NUM_CH; c++) {
+    char st[40]; jstr(st, sizeof(st), v.state[c]);
+    add("%s{\"n\":%d,\"angle\":%d,\"bus\":%d,\"side\":\"%s\",\"state\":%s,\"rms\":%.1f,\"peak\":%.1f,\"dc\":%.0f,\"zero\":%.2f,\"clip\":%lu}",
+        c ? "," : "", c + 1, (int)micAngleDeg(c), micBus[c], micSlot[c] ? "R" : "L", st,
+        v.a.rmsDb[c], v.a.peakDb[c], v.a.dc[c], v.a.zeroFrac[c], (unsigned long)v.a.clips[c]);
+  }
+  add("],\"corr\":[%.2f,%.2f,%.2f,%.2f,%.2f,%.2f]},", v.a.corr[0], v.a.corr[1], v.a.corr[2], v.a.corr[3], v.a.corr[4], v.a.corr[5]);
+  add("\"imu\":{\"found\":%s,\"id\":\"0x%02X\",\"acc\":[%.2f,%.2f,%.2f],\"int\":%d,\"upside_down\":%s},",
+      tf(imuOk), id, acc[0], acc[1], acc[2], intPin ? 1 : 0, tf(imuOk && imuUpsideDown()));
+  if (full) {
+    add("\"i2c\":[");
+    for (int i = 0; i < ni2c; i++) add("%s\"0x%02X\"", i ? "," : "", i2c[i]);
+    add("],");
+  }
+  int tl, tc; bool lt = ledsTestState(&tl, &tc);
+  static const char* const LN[] = {"LED 1 (ON, links)", "LED 2 (REC, Mitte)", "LED 3 (CLOUD, rechts)", "Board-LED"};
+  static const char* const CN[] = {"rot", "grün", "blau"};
+  add("\"led_test\":{\"active\":%s,\"led\":\"%s\",\"color\":\"%s\"},", tf(lt), lt ? LN[tl < 4 ? tl : 3] : "", lt ? CN[tc] : "");
+  uint16_t pin = powerAdcPinMv();
+  add("\"power\":{\"batt_mv\":%u,\"adc_pin_mv\":%u,\"chg_pin\":%d,\"usb_host\":%s},",
+      (unsigned)G.battMv, (unsigned)pin, digitalRead(PIN_VBUS_DET), tf(G.usbHost));
+  add("\"sys\":{\"chip\":\"%s\",\"rev\":%d,\"mhz\":%lu,\"flash_mb\":%lu,\"psram_kb\":%lu,\"psram_free_kb\":%lu,\"heap_free_kb\":%lu,\"heap_min_kb\":%lu,"
+      "\"wifi\":\"%s\",\"rssi\":%d,\"ble\":%s},",
+      ESP.getChipModel(), (int)ESP.getChipRevision(), (unsigned long)ESP.getCpuFreqMHz(), (unsigned long)(ESP.getFlashChipSize() >> 20),
+      (unsigned long)(ESP.getPsramSize() >> 10), (unsigned long)(ESP.getFreePsram() >> 10),
+      (unsigned long)(ESP.getFreeHeap() >> 10), (unsigned long)(ESP.getMinFreeHeap() >> 10),
+      G.wifiUp ? "verbunden" : (G.setupMode ? "Einrichtungs-WLAN" : "aus"), G.wifiUp ? (int)WiFi.RSSI() : 0, tf(S.bleEnable));
+  add("\"hints\":[");
+  for (int i = 0; i < v.nh; i++) { char h[220]; jstr(h, sizeof(h), v.hints[i]); add("%s%s", i ? "," : "", h); }
+  add("]}");
+  free(vp);
+  return n;
+}
+
+size_t apiDiagText(char* out, size_t len) {
+  uint8_t id; float acc[3]; bool intPin;
+  bool imuOk = imuProbe(&id, acc, &intPin);
+  uint8_t i2c[16]; int ni2c = i2cScan(i2c, 16);
+  DiagView* vp = (DiagView*)malloc(sizeof(DiagView));
+  if (!vp) return snprintf(out, len, "# kein Speicher\n");
+  DiagView& v = *vp;
+  diagEvaluate(v, imuOk, id, i2c, ni2c, true);
+  size_t n = 0;
+  auto add = [&](const char* fmt, ...) {
+    if (n >= len) return;
+    va_list ap; va_start(ap, fmt); int w = vsnprintf(out + n, len - n, fmt, ap); va_end(ap);
+    if (w > 0) n += (size_t)w;
+  };
+  add("# ---- MicArray Diagnose (Firmware %s, läuft seit %lu s, Start: %s) ----\n", FW_VERSION, (unsigned long)(millis() / 1000), resetName());
+  for (int b = 0; b < 2; b++)
+    add("# I2S%d: %s  (%lu Blöcke, %lu Zeitüberschreitungen)\n", b, v.busOk[b] ? "läuft" : "FEHLER",
+        (unsigned long)v.a.reads[b], (unsigned long)v.a.fails[b]);
+  for (int c = 0; c < NUM_CH; c++)
+    add("# Mic %d (%3d°, I2S%d %s, GPIO%d): %-12s Pegel %6.1f dBFS  Spitze %6.1f  DC %6.0f  Nullen %3.0f %%\n",
+        c + 1, (int)micAngleDeg(c), micBus[c], micSlot[c] ? "R" : "L", DATA_PIN[micBus[c]], v.state[c],
+        v.a.rmsDb[c], v.a.peakDb[c], v.a.dc[c], v.a.zeroFrac[c] * 100);
+  add("# BMI160: %s (ID 0x%02X)  x %.2f  y %.2f  z %.2f g  INT1 %d\n", imuOk ? "gefunden" : "FEHLT", id, acc[0], acc[1], acc[2], intPin ? 1 : 0);
+  add("# I2C:");
+  if (!ni2c) add(" nichts");
+  for (int i = 0; i < ni2c; i++) add(" 0x%02X", i2c[i]);
+  add("\n# Akku %u mV (GPIO1 %u mV)  Ladegerät-Pin %d  Rechner an USB %d\n",
+      (unsigned)G.battMv, (unsigned)powerAdcPinMv(), digitalRead(PIN_VBUS_DET), (int)G.usbHost);
+  add("# %s rev %d, PSRAM %lu kB (%lu frei), Heap %lu kB frei, WLAN %s\n", ESP.getChipModel(), (int)ESP.getChipRevision(),
+      (unsigned long)(ESP.getPsramSize() >> 10), (unsigned long)(ESP.getFreePsram() >> 10), (unsigned long)(ESP.getFreeHeap() >> 10),
+      G.wifiUp ? "verbunden" : (G.setupMode ? "Einrichtungs-WLAN" : "aus"));
+  for (int i = 0; i < v.nh; i++) add("# Hinweis: %s\n", v.hints[i]);
+  if (!v.nh) add("# Keine Auffälligkeiten.\n");
+  add("# LED-Test: Befehl LEDTEST\n");
+  free(vp);
+  return n;
 }

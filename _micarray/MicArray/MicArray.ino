@@ -63,9 +63,10 @@ static uint32_t         flipSince    = 0;
 
 // ---------------------------------------------------------------------
 void dlog(const char* fmt, ...) {
-  if (G.usbStream || !Serial) return;          // Audio-Datenstrom nicht stören
   char buf[200];
   va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
+  Serial0.print(buf);                          // COM-Buchse (USB-Seriell-Wandler): immer
+  if (G.usbStream || !Serial) return;          // USB-Buchse: nicht in den Audio-Datenstrom
   Serial.print(buf);
 }
 
@@ -170,6 +171,7 @@ void setup() {
   }
 
   Serial.begin(115200);
+  Serial0.begin(115200);                         // COM-Buchse: Meldungen + Befehle (ohne Audio-Strom)
   settingsLoad();
   G.vbus = powerVbus();
   G.battMv = powerBatteryMv();
@@ -177,7 +179,11 @@ void setup() {
     // Akku leer – außer ein Rechner hängt an der USB-Buchse des ESP (der versorgt das Board dann)
     uint32_t t0 = millis();
     while (!powerUsbHost() && millis() - t0 < 1500) delay(50);
-    if (!powerUsbHost()) powerDeepSleep();
+    if (!powerUsbHost()) {
+      dlog("# Akku leer (%u mV) – schlafe. Ohne Akku am Prüfplatz: GPIO1 an GND legen.\n", (unsigned)G.battMv);
+      Serial0.flush();
+      powerDeepSleep();
+    }
   }
   G.usbHost = powerUsbHost();
 
@@ -201,6 +207,7 @@ void setup() {
   dlog("# %s (%s) Firmware %s gestartet, Grund: %d, Akku %u mV, Ladegerät %d, USB %d\n", deviceId(), S.name, FW_VERSION,
        (int)reason, (unsigned)G.battMv, (int)G.vbus, (int)G.usbHost);
   dlog("# Einrichtung: WLAN \"%s\", Code %s  ·  Web: http://%s.local (Benutzer admin)\n", deviceId(), setupCode(), hostName());
+  dlog("# Befehle: HILFE · Selbsttest: DIAG\n");
   if (reason == WakeReason::DoubleTap) startRecording();
   if (reason == WakeReason::UsbPlugged && S.recOnUsb) startRecording();
 }
@@ -272,7 +279,10 @@ void loop() {
   if (now - lastBattMs > 5000) {
     lastBattMs = now;
     G.battMv = powerBatteryMv();
-    if (!G.vbus && !G.usbHost && G.battMv > 1000 && G.battMv < BATT_CUTOFF_MV) shutdownAndSleep("Akku leer");
+    if (!G.vbus && !G.usbHost && G.battMv > 1000 && G.battMv < BATT_CUTOFF_MV) {
+      dlog("# Akku %u mV\n", (unsigned)G.battMv);
+      shutdownAndSleep("Akku leer");
+    }
   }
 
   // x min Stille und keine Bewegung -> aus (0 = nie)

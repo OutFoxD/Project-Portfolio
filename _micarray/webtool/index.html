@@ -70,7 +70,20 @@ a.b{display:inline-block;text-decoration:none;border:1px solid var(--line);color
 .label{border:2px dashed var(--line);border-radius:12px;padding:14px;display:flex;gap:14px;align-items:center}
 .label svg{width:130px;height:130px;flex:none;background:#fff;border-radius:6px}
 .label b{font-size:18px}
-pre#log{max-height:180px;overflow:auto;font-size:12px;background:var(--bg);padding:8px;border-radius:8px;margin:0}
+pre#con{height:220px;overflow:auto;font-size:12px;background:var(--bg);padding:8px;border-radius:8px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+pre#con .tx{color:var(--acc)}pre#con .sys{color:var(--mut)}
+.mic{padding:8px 0;border-top:1px solid var(--line)}.mic:first-of-type{border-top:0}
+.mh{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.mh .mut{font-size:13px;flex:1}
+.mbar{position:relative;height:12px;background:var(--line);border-radius:6px;overflow:hidden;margin:6px 0 3px}
+.mbar b{display:block;height:100%;width:0;background:var(--grn);transition:width .25s}
+.mbar i{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);opacity:.55;left:0;transition:left .25s}
+.mn{font-size:12.5px}
+.st{font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px;background:var(--line);white-space:nowrap}
+.st.ok{background:#dcfce7;color:#166534}.st.warn{background:#fef3c7;color:#92400e}.st.err{background:#fee2e2;color:#991b1b}
+@media (prefers-color-scheme:dark){.st.ok{background:#14532d;color:#bbf7d0}.st.warn{background:#4a3410;color:#fde68a}.st.err{background:#4c1414;color:#fecaca}}
+ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
+.banner.err{background:#fee2e2;color:#7f1d1d;border-color:#fca5a5}
+@media (prefers-color-scheme:dark){.banner.err{background:#3b1212;color:#fecaca;border-color:#7f1d1d}}
 .prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}.prog b{display:block;height:100%;width:0;background:var(--acc)}
 @media print{header,nav,.card:not(#labelCard),.save,#toast,.noprint{display:none!important}main{padding:0}#labelCard{border:0}}
 </style>
@@ -90,6 +103,7 @@ pre#log{max-height:180px;overflow:auto;font-size:12px;background:var(--bg);paddi
     <button data-t="settings">Einstellungen</button>
     <button data-t="files">Aufnahmen</button>
     <button data-t="system">System</button>
+    <button data-t="diag">Diagnose</button>
   </nav>
 </header>
 
@@ -97,17 +111,17 @@ pre#log{max-height:180px;overflow:auto;font-size:12px;background:var(--bg);paddi
   <!-- Verbindung über USB (nur wenn die Seite nicht vom Gerät kommt) -->
   <div class="card hide" id="serialCard">
     <h2>Verbindung über USB</h2>
-    <p class="mut" style="margin-top:0">Gerät an der oberen USB-C-Buchse (DATEN) anstecken – schläft es, kurz doppeltippen –, dann verbinden. Geht in Chrome und Edge am Computer und in Chrome auf Android (USB-C-Kabel). Ohne Treiber.</p>
+    <p class="mut" style="margin-top:0">Gerät an der oberen USB-C-Buchse (DATEN) anstecken – am nackten Board die Buchse neben den Pins 5Vin/GND, Rückseite „USB“. Schläft es, kurz doppeltippen. Dann verbinden. Geht in Chrome und Edge am Computer und in Chrome auf Android (USB-C-Kabel). Ohne Treiber.</p>
     <div class="btns"><button class="b pri" id="serBtn">Mit Gerät verbinden</button></div>
   </div>
 
   <div class="card hide" id="flashCard">
     <h2>Firmware installieren / aktualisieren</h2>
     <ol style="margin:0 0 10px;padding-left:1.2em">
-      <li>Gerät an der oberen USB-C-Buchse (DATEN) anstecken.</li>
+      <li>Gerät an der oberen USB-C-Buchse (DATEN) anstecken – am nackten Board die neben 5Vin/GND.</li>
       <li><b>Flash-Modus:</b> Läuft schon MicArray-Firmware drauf, genügt <i>Flash-Modus starten</i> (Port des Geräts wählen).
         Beim allerersten Mal: am ESP-Board <b>BOOT</b> halten, <b>RESET</b> kurz drücken, BOOT loslassen.</li>
-      <li><i>Installieren</i> klicken und den Port <b>„USB JTAG/serial debug unit“</b> wählen. Beim ersten Mal „Gerät löschen“ ankreuzen. Danach startet das Gerät neu (sonst RESET drücken).</li>
+      <li><i>Installieren</i> klicken und den Port <b>„USB JTAG/serial debug unit“</b> wählen. Beim ersten Mal „Gerät löschen“ ankreuzen. Danach RESET drücken, falls es nicht von selbst neu startet, und unter „Mit Gerät verbinden“ den <b>neuen</b> Port wählen.</li>
     </ol>
     <div class="btns">
       <button class="b" id="bootBtn">Flash-Modus starten</button>
@@ -119,6 +133,8 @@ pre#log{max-height:180px;overflow:auto;font-size:12px;background:var(--bg);paddi
     </div>
     <p class="mut hide" id="noFw" style="margin:10px 0 0">Hier liegt noch keine Firmware (Ordner firmware/) – siehe Anleitung zum Web-Tool.</p>
   </div>
+
+  <div class="banner err hide" id="connBanner"></div>
 
   <div class="banner hide" id="setupBanner">
     <b>Einrichtung:</b> Trag unter <i>Einstellungen</i> dein WLAN und die Server-Adresse ein und speichere.
@@ -231,7 +247,25 @@ pre#log{max-height:180px;overflow:auto;font-size:12px;background:var(--bg);paddi
         <button class="b warn" data-cmd="factory" data-confirm="Alle Einstellungen (WLAN, Server, Passwort) zurücksetzen?">Werkseinstellungen</button>
       </div>
     </div>
-    <div class="card hide" id="logCard"><h2>Meldungen</h2><pre id="log"></pre></div>
+  </section>
+
+  <!-- ================= DIAGNOSE ================= -->
+  <section id="t-diag" class="hide">
+    <div class="card" id="connCard"><h2>Verbindung</h2><div id="connRows"></div></div>
+    <div class="card"><h2>Mikrofone</h2>
+      <p class="mut" style="margin-top:0">Mit dem Finger leicht über ein Mikro streichen oder draufpusten: Sein Balken muss springen. So prüfst du auch die Reihenfolge (Mic 1 = 45°, dann gegen den Uhrzeigersinn).</p>
+      <div id="mics"><span class="mut">Warte auf Messwerte …</span></div>
+    </div>
+    <div class="card hide" id="hintCard"><h2>Hinweise</h2><ul id="hints"></ul></div>
+    <div class="card"><h2>Bauteile</h2><div id="parts"></div>
+      <div class="btns" style="margin-top:10px"><button class="b" id="ledTestBtn">LED-Test</button><button class="b" id="fullBtn">I²C-Bus absuchen</button></div>
+      <p class="mut" id="ledTestTxt" style="margin:8px 0 0"></p>
+    </div>
+    <div class="card"><h2>System</h2><div id="sysRows"></div></div>
+    <div class="card hide" id="conCard"><h2>Konsole</h2>
+      <pre id="con"></pre>
+      <div class="btns" style="margin-top:8px;flex-wrap:nowrap"><input type="text" id="conIn" placeholder="Befehl, z. B. DIAG, STATUS, HILFE"><button class="b" id="conSend">Senden</button></div>
+    </div>
   </section>
 </main>
 
@@ -257,19 +291,44 @@ async function http(path, opts) {
   if (!r.ok && j.ok === undefined) j.ok = false;
   return j;
 }
+// USB-Gerät hinter dem gewählten Port erkennen (Hersteller-/Produkt-ID)
+function usbKind(info) {
+  const v = info.usbVendorId, p = info.usbProductId;
+  if (v == null) return { kind: '?', id: '', label: 'unbekannt (kein USB-Gerät?)' };
+  const h = x => (x ?? 0).toString(16).toUpperCase().padStart(4, '0'), id = h(v) + ':' + h(p);
+  if (v === 0x303A && p === 0x1001) return { kind: 'rom', id, label: 'ESP im Flash-Modus (Bootloader)' };
+  if (v === 0x303A) return { kind: 'fw', id, label: 'USB-Buchse des ESP' };
+  const chips = { 0x1A86: 'CH340/CH343', 0x10C4: 'CP210x', 0x0403: 'FTDI', 0x067B: 'PL2303' };
+  if (chips[v]) return { kind: 'com', id, label: `COM-Buchse (USB-Seriell-Wandler ${chips[v]})` };
+  return { kind: '?', id, label: 'unbekanntes USB-Gerät' };
+}
+function con(t, cls) {
+  const p = $('#con'), d = document.createElement('div'); d.textContent = t; if (cls) d.className = cls;
+  p.appendChild(d); while (p.childNodes.length > 500) p.removeChild(p.firstChild);
+  p.scrollTop = 1e9;
+}
+let started = false;
 const SER = {
-  port: null, writer: null, q: {}, buf: '',
+  port: null, writer: null, reader: null, q: {}, buf: '', usb: null, rx: 0, replies: 0, lastReply: 0, fails: 0,
   async connect() {
     if (!('serial' in navigator)) { toast('Dieser Browser kann kein Web Serial – bitte Chrome oder Edge am Computer', true); return; }
     try {
       this.port = await navigator.serial.requestPort();
       await this.port.open({ baudRate: 115200 });
-    } catch (e) { toast('Nicht verbunden: ' + e.message, true); return; }
+    } catch (e) { this.port = null; toast('Nicht verbunden: ' + e.message, true); return; }
+    // DTR setzen: Die USB-Buchse des ESP (TinyUSB) sendet erst, wenn das Terminal „bereit“ meldet.
+    // DTR und RTS gleichzeitig an lösen an der COM-Buchse keinen Reset aus.
+    try { await this.port.setSignals({ dataTerminalReady: true, requestToSend: true }); } catch (e) { }
+    this.usb = usbKind(this.port.getInfo ? this.port.getInfo() : {});
+    this.rx = 0; this.replies = 0; this.lastReply = 0; this.fails = 0; this.q = {}; this.buf = '';
     this.writer = this.port.writable.getWriter();
     this.read();
+    con(`— verbunden: ${this.usb.label}${this.usb.id ? ' · USB-ID ' + this.usb.id : ''}`, 'sys');
+    $('#serialCard').classList.add('hide'); $('#conCard').classList.remove('hide'); $('main').classList.remove('wait');
+    connRender();
+    if (this.usb.kind === 'rom') { connProblem(); return; }
     await this.write('STREAM OFF\n');
-    $('#serialCard').classList.add('hide'); $('#logCard').classList.remove('hide'); $('main').classList.remove('wait');
-    toast('Verbunden'); start();
+    try { await this.req('info', '', 2500); toast('Verbunden'); start(); } catch (e) { connProblem(); }
   },
   async write(t) { await this.writer.write(new TextEncoder().encode(t)); },
   async close() {
@@ -283,31 +342,66 @@ const SER = {
     try {
       for (;;) {
         const { value, done } = await r.read(); if (done) break;
+        this.rx += value.length;
         this.buf += dec.decode(value, { stream: true });
         let i; while ((i = this.buf.indexOf('\n')) >= 0) { const l = this.buf.slice(0, i).replace(/\r$/, ''); this.buf = this.buf.slice(i + 1); this.line(l); }
+        if (this.buf.length > 4000) { con(this.buf, ''); this.buf = ''; }      // Zeichen ohne Zeilenende (z. B. falsche Baudrate)
       }
     } catch (e) { } finally {
       try { r.releaseLock(); } catch (e) { }
       const p = this.port; this.port = null; if (p) p.close().catch(() => { });
-      $('#serialCard').classList.remove('hide'); $('main').classList.add('wait'); toast('USB-Verbindung getrennt', true);
+      started = false; con('— Verbindung getrennt', 'sys');
+      $('#serialCard').classList.remove('hide'); $('main').classList.add('wait'); $('#connBanner').classList.add('hide');
+      toast('USB-Verbindung getrennt', true);
     }
   },
   line(l) {
     if (l[0] === '@') {
       const sp = l.indexOf(' '), tag = l.slice(1, sp < 0 ? undefined : sp);
       let js; try { js = JSON.parse(l.slice(sp + 1)); } catch (e) { js = { ok: false, error: 'Antwort unlesbar' }; }
+      this.replies++; this.lastReply = Date.now(); this.fails = 0;
+      if (!$('#connBanner').classList.contains('hide')) connOk();
       const w = (this.q[tag] || []).shift(); if (w) { clearTimeout(w.t); w.res(js); }
-    } else if (l.startsWith('#')) { const p = $('#log'); p.textContent += l + '\n'; p.scrollTop = 1e9; }
+      if (!started && tag !== 'info') start();
+    } else if (l.length) con(l);
   },
-  req(tag, arg) {
+  req(tag, arg, ms) {
     if (!this.port) return Promise.reject(new Error('Nicht verbunden'));
     return new Promise((res, rej) => {
       const w = { res }, a = (this.q[tag] = this.q[tag] || []);
-      w.t = setTimeout(() => { const i = a.indexOf(w); if (i >= 0) a.splice(i, 1); rej(new Error('Keine Antwort')); }, tag === 'scan' ? 15000 : 5000);
-      a.push(w); this.write('@' + tag + (arg ? ' ' + arg : '') + '\n');
+      w.t = setTimeout(() => {
+        const i = a.indexOf(w); if (i >= 0) a.splice(i, 1);
+        if (++this.fails >= 2) connProblem();
+        rej(new Error('Keine Antwort'));
+      }, ms || (tag === 'scan' ? 15000 : 5000));
+      a.push(w); this.write('@' + tag + (arg ? ' ' + arg : '') + '\n').catch(() => { });
     });
   }
 };
+function connProblem() {
+  const u = SER.usb || {}, nothing = SER.rx === 0;
+  const why = {
+    rom: '<b>Flash-Modus:</b> Auf diesem Port läuft nur der Bootloader. RESET am Board drücken, Seite neu laden und beim Verbinden den <b>neuen</b> Port wählen.',
+    com: '<b>COM-Buchse, keine Antwort.</b> Firmware ab 2.2 antwortet auch hier, ältere nur an der USB-Buchse des ESP (neben 5Vin/GND, Rückseite „USB“).',
+    fw: '<b>Keine Antwort von der Firmware.</b> RESET drücken und neu verbinden.',
+    '?': '<b>Keine Antwort.</b> Ist das der richtige Port? Die Firmware antwortet an der USB-Buchse des ESP und (ab 2.2) an der COM-Buchse.'
+  }[u.kind || '?'];
+  const more = u.kind === 'rom' ? '' : nothing
+    ? ' Vom Gerät kommt gar nichts an – läuft überhaupt eine Firmware? Nach RESET zeigt die Konsole unter <i>Diagnose</i> die Startmeldungen (an der COM-Buchse auch die des Bootloaders).'
+    : ' Es kommen Daten an, aber keine Antworten der Firmware – was genau, steht unter <i>Diagnose → Konsole</i>.';
+  const b = $('#connBanner'); b.innerHTML = why + more; b.classList.remove('hide');
+}
+function connOk() { $('#connBanner').classList.add('hide'); }
+function connRender() {
+  if (MODE === 'http') { $('#connRows').innerHTML = rows([['Weg', 'WLAN (Web-Interface des Geräts)']]); return; }
+  const u = SER.usb;
+  if (!SER.port || !u) { $('#connRows').innerHTML = rows([['Weg', '<span class="mut">nicht verbunden</span>']]); return; }
+  const ago = SER.lastReply ? Math.round((Date.now() - SER.lastReply) / 1000) : null;
+  $('#connRows').innerHTML = rows([
+    ['Port', `${esc(u.label)}${u.id ? ` <span class="mut">USB-ID ${u.id}</span>` : ''}`],
+    ['Empfangen', SER.rx < 1024 ? SER.rx + ' Byte' : (SER.rx / 1024).toFixed(1) + ' kB'],
+    ['Antworten', SER.replies + (ago == null ? ' <span class="mut">(noch keine)</span>' : ` <span class="mut">letzte vor ${ago} s</span>`)]]);
+}
 const API = {
   status: () => MODE === 'http' ? http('api/status') : SER.req('status'),
   info: () => MODE === 'http' ? http('api/info') : SER.req('info'),
@@ -315,6 +409,7 @@ const API = {
   save: p => MODE === 'http' ? http('api/settings', { method: 'POST', body: p }) : SER.req('set', p.toString()),
   cmd: c => MODE === 'http' ? http('api/cmd', { method: 'POST', body: new URLSearchParams({ c }) }) : SER.req('cmd', c),
   scan: () => MODE === 'http' ? http('api/scan') : SER.req('scan'),
+  diag: full => MODE === 'http' ? http('api/diag' + (full ? '?full=1' : '')) : SER.req('diag', full ? 'full' : '', 4000),
   files: () => http('api/files'),
   del: f => http('api/del', { method: 'POST', body: new URLSearchParams({ f }) })
 };
@@ -458,16 +553,63 @@ function label() {
   }
 }
 
+// ---------------- Diagnose ----------------
+let diagBusy = false, lastI2c = null;
+const ST_CLASS = s => s === 'ok' ? 'ok' : (s === 'übersteuert' || s === 'sehr leise') ? 'warn' : 'err';
+const ST_COLOR = { ok: 'var(--grn)', warn: '#d97706', err: 'var(--red)' };
+const db = v => Math.max(0, Math.min(100, (v + 100)));
+async function pollDiag(full) {
+  if (diagBusy || (MODE === 'serial' && (!SER.port || (SER.usb && SER.usb.kind === 'rom')))) return;
+  diagBusy = true;
+  try { renderDiag(await API.diag(full)); } catch (e) { } finally { diagBusy = false; }
+}
+function renderDiag(d) {
+  if (!d || !d.audio) return;
+  const a = d.audio, sd = [a.bus[0].sd_pin, a.bus[1].sd_pin];
+  $('#mics').innerHTML = a.mics.map(m => {
+    const c = ST_CLASS(m.state);
+    return `<div class="mic"><div class="mh"><b>Mic ${m.n}</b><span class="mut">${m.angle}° · I2S${m.bus} ${m.side === 'L' ? 'links (L/R an GND)' : 'rechts (L/R an 3V3)'} · Daten GPIO${sd[m.bus]}</span><span class="st ${c}">${esc(m.state)}</span></div>
+      <div class="mbar"><b style="width:${db(m.rms)}%;background:${ST_COLOR[c]}"></b><i style="left:${db(m.peak)}%"></i></div>
+      <div class="mut mn">${m.rms.toFixed(1)} dBFS · Spitze ${m.peak.toFixed(0)} · DC ${m.dc} · ${Math.round(m.zero * 100)} % Nullen${m.clip ? ` · ${m.clip}× am Anschlag` : ''}</div></div>`;
+  }).join('');
+  $('#hints').innerHTML = d.hints.length ? d.hints.map(h => `<li>${esc(h)}</li>`).join('') : '<li>Keine Auffälligkeiten.</li>';
+  $('#hintCard').classList.remove('hide');
+  if (d.i2c) lastI2c = d.i2c;
+  const im = d.imu, pw = d.power, bus = b => b.ok ? `läuft <span class="mut">${b.reads} Blöcke</span>` : `<b style="color:var(--red)">kein Takt / Fehler</b> <span class="mut">${b.fails} Zeitüberschreitungen</span>`;
+  $('#parts').innerHTML = rows([
+    ['I2S0 (Mic 1 + 3)', a.running ? bus(a.bus[0]) : 'aus'],
+    ['I2S1 (Mic 2 + 4)', a.running ? bus(a.bus[1]) : 'aus'],
+    ['BMI160', im.found ? `gefunden <span class="mut">x ${im.acc[0].toFixed(2)} · y ${im.acc[1].toFixed(2)} · z ${im.acc[2].toFixed(2)} g${im.upside_down ? ' · liegt auf dem Kopf' : ''}</span>` : `<b style="color:var(--red)">nicht gefunden</b> <span class="mut">ID ${im.id}</span>`],
+    ['I²C-Bus', lastI2c ? (lastI2c.length ? lastI2c.map(x => x + (x === '0x68' || x === '0x69' ? ' (BMI160)' : '')).join(', ') : '<span style="color:var(--red)">nichts gefunden</span>') : '<span class="mut">noch nicht abgesucht</span>'],
+    ['Akku', pw.batt_mv > 1000 ? `${(pw.batt_mv / 1000).toFixed(2)} V` : '<span class="mut">keiner erkannt</span>', ],
+    ['GPIO1 (Akku/2)', pw.adc_pin_mv + ' mV' + (pw.batt_mv <= 1000 ? '' : '')],
+    ['GPIO2 (Ladegerät)', pw.chg_pin ? 'HIGH – Ladegerät steckt' : 'LOW'],
+    ['Rechner an der USB-Buchse', pw.usb_host ? 'ja' : 'nein']]);
+  const lt = d.led_test;
+  $('#ledTestTxt').innerHTML = lt.active ? `Jetzt sollte <b>${esc(lt.led)}</b> <b>${esc(lt.color)}</b> leuchten.` : 'Der LED-Test lässt jede LED nacheinander rot, grün und blau leuchten, danach die Board-LED.';
+  const y = d.sys;
+  $('#sysRows').innerHTML = rows([
+    ['Firmware', d.fw], ['Läuft seit', dur(d.uptime)], ['Letzter Start', esc(d.reset)],
+    ['Chip', `${esc(y.chip)} rev ${y.rev} · ${y.mhz} MHz · ${y.flash_mb} MB Flash`],
+    ['PSRAM', y.psram_kb ? `${y.psram_free_kb} kB frei von ${y.psram_kb} kB` : '<b style="color:var(--red)">nicht erkannt</b>'],
+    ['Arbeitsspeicher', `${y.heap_free_kb} kB frei <span class="mut">(Minimum ${y.heap_min_kb} kB)</span>`],
+    ['WLAN', esc(y.wifi) + (y.rssi ? ` <span class="mut">${y.rssi} dBm</span>` : '')], ['Bluetooth', y.ble ? 'an' : 'aus']]);
+  connRender();
+}
+
 function show(t) {
   tab = t; $$('nav button').forEach(b => b.classList.toggle('act', b.dataset.t === t));
   $$('main section').forEach(s => s.classList.toggle('hide', s.id !== 't-' + t));
   $('#saveBar').style.display = (t === 'settings' && dirty) ? 'block' : 'none';
   if (t === 'files') loadFiles().catch(e => toast(e.message, true));
+  if (t === 'diag') { connRender(); pollDiag(true); }
 }
 
 async function start() {
+  if (started) return; started = true;
   try { INFO = await API.info(); label(); } catch (e) { }
   await poll(); loadSettings();
+  if (tab === 'diag') pollDiag(true);
 }
 
 // ---------------- Ereignisse ----------------
@@ -483,6 +625,14 @@ $('#form').addEventListener('submit', e => { e.preventDefault(); save(); });
 $('#saveBtn').onclick = save; $('#undoBtn').onclick = fillForm;
 $('#scanBtn').onclick = scan; $('#fwBtn').onclick = upload;
 $('#serBtn').onclick = () => SER.connect();
+$('#ledTestBtn').onclick = () => cmd('ledtest');
+$('#fullBtn').onclick = () => pollDiag(true);
+function conSend() {
+  const i = $('#conIn'), t = i.value.trim(); if (!t || !SER.port) return;
+  con('> ' + t, 'tx'); SER.write(t + '\n').catch(() => { }); i.value = '';
+}
+$('#conSend').onclick = conSend;
+$('#conIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); conSend(); } });
 
 async function toBootloader() {
   if (!('serial' in navigator)) { toast('Dieser Browser kann kein Web Serial – bitte Chrome oder Edge', true); return; }
@@ -511,7 +661,8 @@ if (MODE === 'serial') {
   $('#serialCard').classList.remove('hide'); $('main').classList.add('wait'); setupFlash();
   $('#otaCard').classList.add('hide');
 } else start();
-setInterval(() => { if (MODE === 'http' || SER.port) poll(); }, 2000);
+setInterval(() => { if (MODE === 'http' || (SER.port && SER.usb && SER.usb.kind !== 'rom')) poll(); }, 2000);
+setInterval(() => { if (tab === 'diag') { connRender(); if (MODE === 'http' || (SER.port && started)) pollDiag(false); } }, 600);
 </script>
 </body>
 </html>

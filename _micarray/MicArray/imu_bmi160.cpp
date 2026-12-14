@@ -82,6 +82,28 @@ void imuSetTapThreshold(uint8_t th) {
   wr(R_INT_TAP1, th & 0x1F);
 }
 
+bool imuProbe(uint8_t* chipId, float acc[3], bool* intPin) {
+  *intPin = digitalRead(PIN_IMU_INT) == HIGH;
+  *chipId = rd(R_CHIP_ID);
+  acc[0] = acc[1] = acc[2] = 0;
+  if (*chipId != 0xD1) return false;
+  Wire.beginTransmission(ADDR);
+  Wire.write(R_ACC_X);
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom((int)ADDR, 6) != 6) return true;
+  for (int i = 0; i < 3; i++) { uint8_t lo = Wire.read(), hi = Wire.read(); acc[i] = (int16_t)(lo | (hi << 8)) / 16384.0f; }
+  if (IMU_IN_LID) { acc[1] = -acc[1]; acc[2] = -acc[2]; }   // im Deckel um die x-Achse gedreht
+  return true;
+}
+
+int i2cScan(uint8_t* found, int max) {
+  int n = 0;
+  for (uint8_t a = 0x08; a < 0x78 && n < max; a++) {
+    Wire.beginTransmission(a);
+    if (Wire.endTransmission() == 0) found[n++] = a;
+  }
+  return n;
+}
+
 bool imuUpsideDown() {
   Wire.beginTransmission(ADDR);
   Wire.write(R_ACC_X);

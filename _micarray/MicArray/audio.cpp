@@ -57,6 +57,17 @@ static const int micSlot[NUM_CH] = MIC_SLOT;
 static TaskHandle_t captureHandle = nullptr;
 static volatile bool running = false;
 static volatile float levelDb = -120.0f;
+
+// ---------- Diagnose ----------
+static AudioDiag diagSnap = {};
+static portMUX_TYPE diagMux = portMUX_INITIALIZER_UNLOCKED;
+static volatile uint32_t busReads[2] = {0, 0}, busFails[2] = {0, 0};
+bool audioDiag(AudioDiag* d) {
+  portENTER_CRITICAL(&diagMux); *d = diagSnap; portEXIT_CRITICAL(&diagMux);
+  for (int b = 0; b < 2; b++) { d->reads[b] = busReads[b]; d->fails[b] = busFails[b]; }
+  d->running = running;
+  return d->seq > 0;
+}
 static volatile uint32_t lastVoiceMs = 0;
 
 static bool initChannel(i2s_port_t port, i2s_role_t role, int bclk, int ws, int din, bool stereo, i2s_chan_handle_t* h) {
@@ -156,11 +167,31 @@ static void captureTask(void*) {
   int postBlocks = -1; uint32_t clapStart = 0;
   const float clapMin = 32768.0f * powf(10.0f, CAL_CLAP_MIN_DBFS / 20.0f);
 
+  // Diagnose-Fenster (~250 ms): Summen je Block in float, je Fenster in double
+  static const uint8_t PA[6] = {0, 0, 0, 1, 1, 2}, PB[6] = {1, 2, 3, 2, 3, 3};
+  double wSq[NUM_CH], wRaw[NUM_CH], wXY[6];
+  float wPk[NUM_CH]; uint32_t wZero[NUM_CH], wClip[NUM_CH], wN = 0, wFail[2] = {0, 0}, diagSeq = 0;
+  int32_t wMin[NUM_CH], wMax[NUM_CH];
+  auto wReset = [&]() {
+    for (int c = 0; c < NUM_CH; c++) { wSq[c] = wRaw[c] = 0; wPk[c] = 0; wZero[c] = wClip[c] = 0; wMin[c] = INT32_MAX; wMax[c] = INT32_MIN; }
+    for (int k = 0; k < 6; k++) wXY[k] = 0;
+    wN = 0; wFail[0] = wFail[1] = 0;
+  };
+  wReset();
+  bool bus1Ok = true;
+  const size_t bytes = N * 2 * sizeof(int32_t);
+
   for (;;) {
     if (!running) { vTaskDelay(pdMS_TO_TICKS(20)); continue; }
     size_t r0 = 0, r1 = 0;
-    if (i2s_channel_read(rx0, b0, N * 2 * sizeof(int32_t), &r0, 200) != ESP_OK) continue;
-    if (i2s_channel_read(rx1, b1, N * 2 * sizeof(int32_t), &r1, 200) != ESP_OK) continue;
+    if (i2s_channel_read(rx0, b0, bytes, &r0, 200) != ESP_OK || r0 < bytes) { busFails[0]++; wFail[0]++; continue; }
+    busReads[0]++;
+    // I2S1 läuft als Slave am Takt von I2S0 (Drahtbrücken GPIO4↔15, GPIO5↔16). Kommt kein Takt an, geht es
+    // mit Nullen für Mic 2/4 weiter: Mic 1/3 werden trotzdem aufgenommen, und die Diagnose zeigt den Fehler.
+    if (i2s_channel_read(rx1, b1, bytes, &r1, bus1Ok ? 200 : 2) != ESP_OK || r1 < bytes) {
+      if (r1 < bytes) memset((uint8_t*)b1 + r1, 0, bytes - r1);
+      busFails[1]++; wFail[1]++; bus1Ok = false;
+    } else { busReads[1]++; bus1Ok = true; }
 
     if (calPending) {                  // neue Kalibrierung ab diesem Block
       for (int c = 0; c < NUM_CH; c++) delay[c] = pendDelay[c];
@@ -171,10 +202,11 @@ static void captureTask(void*) {
 
     double sumSq = 0, rawSq = 0;
     float pk = 0;
+    float bSq[NUM_CH] = {}, bRaw[NUM_CH] = {}, bXY[6] = {};
     uint32_t blockStart = sampleCount;
     for (size_t i = 0; i < N; i++) {
-      float in[NUM_CH];
-      for (int c = 0; c < NUM_CH; c++) in[c] = (float)(micBus[c] == 0 ? b0[2 * i + micSlot[c]] : b1[2 * i + micSlot[c]]);
+      int32_t rv[NUM_CH]; float in[NUM_CH], hv[NUM_CH];
+      for (int c = 0; c < NUM_CH; c++) { rv[c] = micBus[c] == 0 ? b0[2 * i + micSlot[c]] : b1[2 * i + micSlot[c]]; in[c] = (float)rv[c]; }
       int rp = sampleCount % RAWN;
       for (int c = 0; c < NUM_CH; c++) {
         float h = hp[c].run(in[c] * scale);       // gefiltert, ohne Abgleich, nicht begrenzt
@@ -185,11 +217,43 @@ static void captureTask(void*) {
         float y = dline[c][(dpos - delay[c] + DL) % DL] * gain[c];
         out[i * NUM_CH + c] = sat16(y);
         sumSq += (double)y * y;
+        // Diagnose
+        hv[c] = h; bSq[c] += h * h; bRaw[c] += in[c] * scale;
+        if (ah > wPk[c]) wPk[c] = ah;
+        if (rv[c] == 0) wZero[c]++;
+        if (rv[c] < wMin[c]) wMin[c] = rv[c];
+        if (rv[c] > wMax[c]) wMax[c] = rv[c];
+        if (fabsf(y) >= 32767.0f) wClip[c]++;
       }
+      for (int k = 0; k < 6; k++) bXY[k] += hv[PA[k]] * hv[PB[k]];
       dpos = (dpos + 1) % DL;
       sampleCount++;
     }
     gLog.push(out, N);
+
+    // ---- Diagnose: Fenster abschließen und veröffentlichen ----
+    for (int c = 0; c < NUM_CH; c++) { wSq[c] += bSq[c]; wRaw[c] += bRaw[c]; }
+    for (int k = 0; k < 6; k++) wXY[k] += bXY[k];
+    wN += N;
+    if (wN >= SAMPLE_RATE / 4) {
+      AudioDiag d = {};
+      d.seq = ++diagSeq; d.ms = millis();
+      for (int c = 0; c < NUM_CH; c++) {
+        d.rmsDb[c]  = 20.0f * log10f(sqrtf((float)(wSq[c] / wN)) / 32768.0f + 1e-9f);
+        d.peakDb[c] = 20.0f * log10f(wPk[c] / 32768.0f + 1e-9f);
+        d.dc[c] = (float)(wRaw[c] / wN);
+        d.zeroFrac[c] = (float)wZero[c] / wN;
+        d.stuck[c] = wMin[c] == wMax[c];
+        d.clips[c] = wClip[c];
+      }
+      for (int k = 0; k < 6; k++) {
+        double den = sqrt(wSq[PA[k]] * wSq[PB[k]]);
+        d.corr[k] = den > 0 ? (float)(wXY[k] / den) : 0.0f;
+      }
+      d.winFails[0] = wFail[0]; d.winFails[1] = wFail[1];
+      portENTER_CRITICAL(&diagMux); diagSnap = d; portEXIT_CRITICAL(&diagMux);
+      wReset();
+    }
 
     // ---- Klatscher suchen (nur während auf Kalibrierung gewartet wird) ----
     if (calArmed && !calibBusy()) {

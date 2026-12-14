@@ -16,6 +16,16 @@ static SemaphoreHandle_t ledMutex;
 static uint8_t scale8(uint8_t v, float f) { return (uint8_t)(v * f); }
 static volatile uint32_t rejectUntil = 0;
 static volatile uint32_t flashUntil = 0, flashColor = 0;
+static volatile uint32_t testStart = 0;
+static const uint32_t TEST_STEP_MS = 500, TEST_STEPS = (LED_COUNT + 1) * 3;
+void ledsTest() { testStart = millis() | 1; }
+bool ledsTestState(int* led, int* color) {
+  if (!testStart) return false;
+  uint32_t step = (millis() - testStart) / TEST_STEP_MS;
+  if (step >= TEST_STEPS) { testStart = 0; return false; }
+  *led = step / 3; *color = step % 3;
+  return true;
+}
 void ledsCalRejected() { rejectUntil = millis() + 600; }
 
 static void ledTask(void*) {
@@ -54,10 +64,21 @@ static void ledTask(void*) {
         for (int i = 0; i < LED_COUNT; i++) strip.setPixelColor(i, strip.Color(r, g, b));
         fr = fg = fb = on ? 1.0f : 0.0f;
       }
+      int tl, tc;
+      bool test = ledsTestState(&tl, &tc);
+      if (test) {                                          // Diagnose: eine LED, eine Farbe
+        strip.clear();
+        uint8_t v = S.led < 80 ? 80 : S.led;
+        if (tl < LED_COUNT) strip.setPixelColor(tl, strip.Color(tc == 0 ? v : 0, tc == 1 ? v : 0, tc == 2 ? v : 0));
+      }
       strip.show();
 #if ONBOARD_LED_ENABLE
       const float bo = S.onboardLed ? S.onboardBright / 255.0f : 0.0f;
-      onboard.setPixelColor(0, onboard.Color(scale8(255, bo * fr), scale8(255, bo * fg), scale8(255, bo * fb)));
+      if (test) {
+        uint8_t v = tl == LED_COUNT ? 60 : 0;
+        onboard.setPixelColor(0, onboard.Color(tc == 0 ? v : 0, tc == 1 ? v : 0, tc == 2 ? v : 0));
+      } else
+        onboard.setPixelColor(0, onboard.Color(scale8(255, bo * fr), scale8(255, bo * fg), scale8(255, bo * fb)));
       onboard.show();
 #endif
       xSemaphoreGive(ledMutex);

@@ -39,3 +39,13 @@ Web Serial läuft nur auf Seiten mit **https**. Am einfachsten mit GitHub Pages:
 Startet das Board nach dem Flashen nicht: in der Arduino IDE *Werkzeuge → Flash Mode: DIO* einstellen, neu exportieren (bzw. im Workflow `FlashMode=dio` an die FQBN hängen).
 
 Ohne GitHub geht es lokal: `python empfaenger/einstellungen.py` (dann aber doch mit Python), oder die Seite auf einen eigenen Server mit https legen.
+
+## Keine Antwort?
+
+Die Seite zeigt oben, mit welchem Port sie verbunden ist, und unter **Diagnose → Konsole**, was vom Gerät ankommt.
+
+- **„ESP im Flash-Modus (Bootloader)“**: RESET drücken, Seite neu laden, beim Verbinden den neuen Port wählen.
+- **„COM-Buchse“**: Firmware ab 2.2 antwortet auch dort. Nach RESET erscheinen in der Konsole die Startmeldungen.
+- **Gar nichts kommt an**: Läuft eine Firmware? Beim ersten Start blinkt die Board-LED blau, und das WLAN „MicArray-…“ taucht auf.
+- **Ohne Akku am Prüfplatz**: GPIO1 an GND legen, sonst kann die Firmware „Akku leer“ lesen und einschlafen (die Konsole zeigt dann „Akku leer … schlafe“).
+

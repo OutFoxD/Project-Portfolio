@@ -48,6 +48,12 @@ uint16_t powerBatteryMv() {
   return (uint16_t)((s / 8) * BATT_DIVIDER);
 }
 
+uint16_t powerAdcPinMv() {
+  uint32_t s = 0;
+  for (int i = 0; i < 8; i++) s += analogReadMilliVolts(PIN_VBAT_ADC);
+  return (uint16_t)(s / 8);
+}
+
 bool powerVbus() { return digitalRead(PIN_VBUS_DET) == HIGH; }
 
 static void armAndSleep() {
