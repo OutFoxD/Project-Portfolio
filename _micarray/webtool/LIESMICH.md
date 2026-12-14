@@ -29,7 +29,7 @@ Web Serial läuft nur auf Seiten mit **https**. Am einfachsten mit GitHub Pages:
 
 ## Benutzen
 
-1. Seite in Chrome oder Edge öffnen, Gerät per USB-C anstecken.
+1. Seite in Chrome oder Edge öffnen, Gerät an der **oberen** USB-C-Buchse (DATEN) anstecken. Schläft es, kurz doppeltippen.
 2. **Einstellen:** *Mit Gerät verbinden* → Port wählen (heißt meist „USB Serial Device“, „MicArray“ oder ähnlich, Hersteller Espressif).
 3. **Flashen:**
    - Läuft schon MicArray-Firmware: *Flash-Modus starten* → Port wählen. Das Gerät startet neu im Flash-Modus.

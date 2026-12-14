@@ -28,4 +28,4 @@
 
 // Strom
 #define PIN_VBAT_ADC      1    // Akku/2
-#define PIN_VBUS_DET      2    // USB-Spannung/2 -> HIGH wenn USB steckt (RTC-GPIO, weckt)
+#define PIN_VBUS_DET      2    // Ladebuchse (TP4056 IN+)/2 -> HIGH wenn das Ladegerät steckt (RTC-GPIO, weckt)

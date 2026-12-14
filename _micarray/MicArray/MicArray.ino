@@ -107,7 +107,7 @@ size_t statusJson(char* out, size_t len) {
     "{\"type\":\"status\",\"rec\":%s,\"cal\":%s,\"cloud\":%s,\"ble\":%s,\"usb\":%s,\"sd\":%s,"
     "\"batt_mv\":%u,\"level_dbfs\":%.1f,\"file\":\"%s\",\"session\":%lu}",
     G.recording ? "true" : "false", G.calibrated ? "true" : "false", G.cloud ? "true" : "false",
-    G.bleLinked ? "true" : "false", G.vbus ? "true" : "false", G.sdOk ? "true" : "false",
+    G.bleLinked ? "true" : "false", (G.vbus || G.usbHost) ? "true" : "false", G.sdOk ? "true" : "false",
     (unsigned)G.battMv, audioLevelDbfs(), G.fileName, (unsigned long)G.sessionId);
 }
 
@@ -173,7 +173,13 @@ void setup() {
   settingsLoad();
   G.vbus = powerVbus();
   G.battMv = powerBatteryMv();
-  if (!G.vbus && G.battMv > 1000 && G.battMv < BATT_CUTOFF_MV) powerDeepSleep();   // Akku leer
+  if (!G.vbus && G.battMv > 1000 && G.battMv < BATT_CUTOFF_MV) {
+    // Akku leer – außer ein Rechner hängt an der USB-Buchse des ESP (der versorgt das Board dann)
+    uint32_t t0 = millis();
+    while (!powerUsbHost() && millis() - t0 < 1500) delay(50);
+    if (!powerUsbHost()) powerDeepSleep();
+  }
+  G.usbHost = powerUsbHost();
 
   ledsBegin();
   G.active = true;
@@ -192,8 +198,8 @@ void setup() {
   wsLinkBegin();
   bleLinkBegin();
 
-  dlog("# %s (%s) Firmware %s gestartet, Grund: %d, Akku %u mV, USB %d\n", deviceId(), S.name, FW_VERSION,
-       (int)reason, (unsigned)G.battMv, (int)G.vbus);
+  dlog("# %s (%s) Firmware %s gestartet, Grund: %d, Akku %u mV, Ladegerät %d, USB %d\n", deviceId(), S.name, FW_VERSION,
+       (int)reason, (unsigned)G.battMv, (int)G.vbus, (int)G.usbHost);
   dlog("# Einrichtung: WLAN \"%s\", Code %s  ·  Web: http://%s.local (Benutzer admin)\n", deviceId(), setupCode(), hostName());
   if (reason == WakeReason::DoubleTap) startRecording();
   if (reason == WakeReason::UsbPlugged && S.recOnUsb) startRecording();
@@ -259,14 +265,14 @@ void loop() {
       now - setupSince > SETUP_AP_TIMEOUT_MIN * 60000UL && now - webLastRequestMs() > SETUP_AP_TIMEOUT_MIN * 60000UL)
     requestSetupMode(false, "Zeit abgelaufen");
 
-  // USB / Akku
-  bool vbus = powerVbus();
-  if (vbus && !G.vbus) noteActivity();           // Einstecken zählt als Aktivität
-  G.vbus = vbus;
+  // Ladegerät / USB / Akku
+  bool vbus = powerVbus(), host = powerUsbHost();
+  if ((vbus && !G.vbus) || (host && !G.usbHost)) noteActivity();   // Einstecken zählt als Aktivität
+  G.vbus = vbus; G.usbHost = host;
   if (now - lastBattMs > 5000) {
     lastBattMs = now;
     G.battMv = powerBatteryMv();
-    if (!G.vbus && G.battMv > 1000 && G.battMv < BATT_CUTOFF_MV) shutdownAndSleep("Akku leer");
+    if (!G.vbus && !G.usbHost && G.battMv > 1000 && G.battMv < BATT_CUTOFF_MV) shutdownAndSleep("Akku leer");
   }
 
   // x min Stille und keine Bewegung -> aus (0 = nie)

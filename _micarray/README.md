@@ -1,12 +1,25 @@
-# MicArray – Firmware & Empfänger (v2.0, 4 Mikrofone)
+# MicArray – Firmware & Empfänger (v2.1, 4 Mikrofone)
 
-Firmware für das 4-Mikrofon-Array (Gehäuse v4) mit ESP32-S3-DevKitC-1 (N16R8), 4× INMP441 / MS3625, BMI160,
+Firmware für das 4-Mikrofon-Array (Gehäuse v5) mit ESP32-S3-DevKitC-1 (N16R8), 4× INMP441 / MS3625, BMI160,
 3× WS2812 und 2× 18650 (ohne SD-Karte). Dazu ein Empfänger für PC/Server und das **Web-Tool**: Flashen und Einstellen
 direkt im Browser über USB, ohne Treiber und ohne eigene Software (`webtool/`, Anleitung in `webtool/LIESMICH.md`).
 
 **Online:** https://protofox.at/micarray/ – gebaut aus dem Repository `OutFoxD/Project-Portfolio`, Ordner `_micarray/`.
 Eine Änderung an `_micarray/MicArray/`, `web/` oder `tools/` dort kompiliert die Firmware automatisch
 (Arduino-ESP32 3.3.13, Workflow `micarray.yml`) und stellt sie aufs Web-Tool.
+
+## Strom und USB (ab Gehäuse v5)
+
+- Akku (2× 18650 parallel) → **TP4056-Modul** (Lader + Schutz) → **OUT+ an den 5Vin-Pin** des ESP-Boards, OUT− an GND.
+  Der Regler auf dem Board macht die 3,3 V für alles; der **3V3-Pin ist ein Ausgang** (Mics, BMI160, LEDs).
+  Kein Buck-Boost, kein USB-Breakout, kein separates BMS.
+- **Lötbrücke „IN-OUT“ auf dem ESP-Board offen lassen** (Werkszustand). Sonst hinge die USB-Spannung direkt am Akku.
+- Zwei Buchsen außen: **unten LADEN** (TP4056, 1 A), **oben DATEN** (native USB-Buchse des ESP: Web-Tool, Flashen,
+  USB-Audio). Die obere versorgt das Gerät, lädt den Akku aber nicht.
+- GPIO 1 = Akku/2 (R4/R5), GPIO 2 = Ladegerät steckt (R2/R3 an TP4056 IN+). Einen Rechner an der oberen Buchse
+  erkennt die Firmware über USB selbst.
+- **BMI160 im Deckel**, Litzen direkt anlöten: dort spürt er Fingertipps stärker als Stöße über den Tisch.
+  `IMU_IN_LID 1` in `config.h` (Standard) dreht die z-Achse für „auf den Kopf legen“.
 
 ## Verdrahtung der Mikrofone (neu: 4 Stück, übers Kreuz)
 
@@ -29,11 +42,12 @@ Im Audio sind die Kanäle trotzdem Mic 1, 2, 3, 4 in dieser Reihenfolge.
 | Ereignis | Verhalten |
 |---|---|
 | **Doppeltipp** auf das Gehäuse (Gerät schläft) | wacht auf, **startet sofort die Aufnahme** |
-| **USB einstecken** (Gerät schläft) | wacht auf, ist bereit (Aufnahme per Doppeltipp, Web-Interface oder Befehl) |
+| **Ladegerät einstecken** (untere Buchse, Gerät schläft) | wacht auf, ist bereit (Aufnahme per Doppeltipp, Web-Interface oder Befehl) |
+| Rechner an der oberen Buchse (Gerät schläft) | weckt nicht – kurz doppeltippen, dann meldet es sich am Rechner an |
 | Doppeltipp im Betrieb | Aufnahme an/aus |
 | **Gerät 3 s auf den Kopf legen** | Einrichtungs-WLAN öffnet sich (blaue LED blinkt) |
 | **x min Stille und keine Bewegung** (Standard 5, im Web-Interface einstellbar) | Aufnahme sauber abschließen → Tiefschlaf |
-| Akku unter 3,35 V | Aufnahme abschließen → Tiefschlaf |
+| Akku unter 3,45 V (ohne Ladegerät/Rechner) | Aufnahme abschließen → Tiefschlaf |
 
 **LEDs** (von links, Beschriftung ON · REC · CLOUD): **blau** = Gerät an (**blinkt**: Einrichtungs-WLAN offen) · **rot pulsiert** = Aufnahme läuft, wartet auf den Kalibrier-Klatscher · **rot dauerhaft** = Aufnahme läuft, kalibriert · **grün** = Verbindung zum Server (Cloud). **Gerät finden** im Web-Interface lässt alle LEDs weiß blinken.
 
@@ -98,7 +112,7 @@ Ergebnis: `/rec/<datei>.json` neben der Aufnahme, `{"type":"calibration",…}` a
    - USB Mode: **USB-OTG (TinyUSB)** · USB CDC On Boot: **Enabled** · Upload Mode: **USB-OTG CDC (TinyUSB)**
    - Flash Size: **16MB** · PSRAM: **OPI PSRAM**
    - Partition Scheme: **16M Flash (3MB APP/9.9MB FATFS)**
-5. **Erstes Flashen** (oder ganz ohne IDE über das Web-Tool): BOOT halten, RESET drücken, BOOT loslassen, dann hochladen. Danach geht es über die USB-C-Buchse, per WLAN aus der IDE (Port „micarray-xxxx“, Passwort = Admin-Passwort) oder als `.bin` im Web-Interface (*Sketch → Kompilierte Binärdatei exportieren*).
+5. **Erstes Flashen** (oder ganz ohne IDE über das Web-Tool): BOOT halten, RESET drücken, BOOT loslassen, dann hochladen. Danach geht es über die obere USB-C-Buchse (DATEN), per WLAN aus der IDE (Port „micarray-xxxx“, Passwort = Admin-Passwort) oder als `.bin` im Web-Interface (*Sketch → Kompilierte Binärdatei exportieren*).
 
 Wer `web/ui.html` ändert, erzeugt danach mit `python tools/build_ui.py` die Datei `MicArray/web_ui.h` und die USB-Seite neu.
 
@@ -145,7 +159,7 @@ Der Server kann `{"cmd":"start"}`, `{"cmd":"stop"}`, `{"cmd":"sleep"}`, `{"cmd":
 - `GAIN_SHIFT` – feste Verstärkung. 13 = +18 dB, 0 dBFS entspricht 102 dB SPL. Sprache aus 1 m liegt bei etwa −42 dBFS RMS. Normalisiert wird auf dem Server.
 - `HPF_HZ` – Hochpass (Standard 100 Hz) gegen Lüftung, Brummen und Tischklopfen.
 - `MIC_TRIM_DB` – fester Pegelabgleich je Mic zusätzlich zur Kalibrierung (normalerweise 0).
-- `MIC_ANGLES_DEG`, `MIC_RADIUS_M`, `MIC_BUS`, `MIC_SLOT` – Lage und Verdrahtung, passend zu Gehäuse v4.
+- `MIC_ANGLES_DEG`, `MIC_RADIUS_M`, `MIC_BUS`, `MIC_SLOT` – Lage und Verdrahtung, passend zu Gehäuse v4/v5.
 - `VAD_MARGIN_DB` / `VAD_MIN_DBFS` – ab wann etwas als „nicht still“ zählt.
 - `SAMPLE_RATE` – 16000 reicht für Transkription. 48000 macht die Richtung genauer, dreifache Datenmenge (BLE schafft das nicht).
 

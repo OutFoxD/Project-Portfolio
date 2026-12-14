@@ -31,14 +31,14 @@ size_t apiStatus(char* out, size_t len) {
   if (G.wifiUp) strncpy(ip, WiFi.localIP().toString().c_str(), sizeof(ip) - 1);
   int rssi = G.wifiUp ? WiFi.RSSI() : 0;
   return snprintf(out, len,
-    "{\"device\":\"%s\",\"name\":%s,\"fw\":\"%s\",\"uptime\":%lu,\"batt_mv\":%u,\"usb\":%s,"
+    "{\"device\":\"%s\",\"name\":%s,\"fw\":\"%s\",\"uptime\":%lu,\"batt_mv\":%u,\"usb\":%s,\"chg\":%s,\"usb_host\":%s,"
     "\"rec\":%s,\"session\":%lu,\"file\":%s,\"level\":%.1f,"
     "\"cal\":{\"ok\":%s,\"src\":%s,\"offset\":%d,\"trim\":[%.2f,%.2f,%.2f,%.2f],\"tilt\":%.2f,\"noise\":%.1f},"
     "\"cloud\":%s,\"ws_enable\":%s,\"ws_url\":%s,"
     "\"wifi\":{\"up\":%s,\"ssid\":%s,\"rssi\":%d,\"ip\":\"%s\",\"host\":\"%s.local\"},"
     "\"setup\":%s,\"ap\":\"%s\",\"ble\":%s,\"ble_linked\":%s,\"usb_stream\":%s,"
     "\"sd\":{\"ok\":%s,\"on\":%s,\"fitted\":%s,\"free_mb\":%lu,\"total_mb\":%lu}}",
-    deviceId(), name, FW_VERSION, (unsigned long)(millis() / 1000), (unsigned)G.battMv, tf(G.vbus),
+    deviceId(), name, FW_VERSION, (unsigned long)(millis() / 1000), (unsigned)G.battMv, tf(G.vbus || G.usbHost), tf(G.vbus), tf(G.usbHost),
     tf(G.recording), (unsigned long)G.sessionId, file, audioLevelDbfs(),
     tf(G.calibrated), src, (int)G.calOffset, G.calTrimDb[0], G.calTrimDb[1], G.calTrimDb[2], G.calTrimDb[3],
     G.calTilt, G.noiseDbfs,

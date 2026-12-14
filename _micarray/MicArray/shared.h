@@ -11,7 +11,8 @@ struct SharedState {
   volatile bool     cloud       = false;  // WebSocket verbunden (grüne LED)
   volatile bool     bleLinked   = false;  // BLE-Empfänger hat Audio abonniert
   volatile bool     usbStream   = false;  // PC liest Audio über USB
-  volatile bool     vbus        = false;  // USB-Spannung da
+  volatile bool     vbus        = false;  // Ladegerät steckt (Ladebuchse am TP4056)
+  volatile bool     usbHost     = false;  // Rechner an der USB-Buchse des ESP (Daten, Web-Tool)
   volatile bool     sdOk        = false;
   volatile bool     setupMode   = false;  // Einrichtungs-WLAN offen (blaue LED blinkt)
   volatile bool     wifiUp      = false;  // mit dem WLAN verbunden

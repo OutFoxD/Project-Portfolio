@@ -4,6 +4,23 @@
 #include "pins.h"
 #include "config.h"
 
+// Rechner an der USB-Buchse des ESP: Die Buchse hat keinen eigenen Spannungs-Pin zum ESP, also über die
+// USB-Ereignisse (angemeldet / Bus im Ruhezustand – Abstecken zeigt sich als Ruhezustand).
+#if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 0
+#include "USB.h"
+static volatile bool usbUp = false;
+static void usbEvent(void*, esp_event_base_t base, int32_t id, void*) {
+  if (base != ARDUINO_USB_EVENTS) return;
+  if (id == ARDUINO_USB_STARTED_EVENT || id == ARDUINO_USB_RESUME_EVENT) usbUp = true;
+  else if (id == ARDUINO_USB_STOPPED_EVENT || id == ARDUINO_USB_SUSPEND_EVENT) usbUp = false;
+}
+static void usbWatchBegin() { usbUp = (bool)USB; USB.onEvent(usbEvent); }
+bool powerUsbHost() { return usbUp; }
+#else
+static void usbWatchBegin() {}
+bool powerUsbHost() { return false; }
+#endif
+
 WakeReason powerWakeReason() {
   switch (esp_sleep_get_wakeup_cause()) {
     case ESP_SLEEP_WAKEUP_EXT1: {
@@ -20,6 +37,7 @@ WakeReason powerWakeReason() {
 
 void powerBegin() {
   pinMode(PIN_VBUS_DET, INPUT);
+  usbWatchBegin();
   analogReadResolution(12);
   analogSetPinAttenuation(PIN_VBAT_ADC, ADC_11db);
 }

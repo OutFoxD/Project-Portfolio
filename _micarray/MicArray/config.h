@@ -6,7 +6,7 @@
 //  übernommen und lassen sich danach im Web-Interface ändern (gespeichert im Flash).
 // =====================================================================
 
-#define FW_VERSION         "2.0"
+#define FW_VERSION         "2.1"
 #define DEVICE_NAME        "MicArray"        // Gerätekennung = DEVICE_NAME + 4 Stellen der MAC
 
 // ---------- Voreinstellungen (im Web-Interface änderbar) ----------
@@ -68,6 +68,7 @@
 #define START_REC_ON_USB   0          // 1 = auch beim Einstecken von USB sofort aufnehmen
 
 // ---------- BMI160 ----------
+#define IMU_IN_LID         1          // BMI160 im Deckel (Bauteilseite zum Deckel): z zeigt im Betrieb nach unten
 #define TAP_THRESHOLD      8          // x 62,5 mg (Messbereich ±2 g). Größer = fester tippen (Web-Interface)
 #define MOTION_THRESHOLD   20         // x 3,9 mg für "Gerät wird bewegt"
 
@@ -84,5 +85,6 @@
 
 // ---------- Akku ----------
 #define BATT_DIVIDER       2.0f       // R4/R5 = 100k/100k
-#define BATT_CUTOFF_MV     3350       // darunter: Aufnahme beenden und schlafen
+#define BATT_CUTOFF_MV     3450       // darunter: Aufnahme beenden und schlafen. Der Akku hängt über die Diode am
+                                      // 5Vin-Pin am Regler des Boards: unter ~3,45 V sinken die 3,3 V spürbar
 #define VBUS_RECHECK_S     30         // im Schlaf mit USB-Strom: alle 30 s prüfen, ob abgesteckt

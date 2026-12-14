@@ -97,14 +97,14 @@ pre#log{max-height:180px;overflow:auto;font-size:12px;background:var(--bg);paddi
   <!-- Verbindung über USB (nur wenn die Seite nicht vom Gerät kommt) -->
   <div class="card hide" id="serialCard">
     <h2>Verbindung über USB</h2>
-    <p class="mut" style="margin-top:0">Gerät per USB-C anstecken, dann verbinden. Geht in Chrome und Edge am Computer und in Chrome auf Android (USB-C-Kabel). Ohne Treiber.</p>
+    <p class="mut" style="margin-top:0">Gerät an der oberen USB-C-Buchse (DATEN) anstecken – schläft es, kurz doppeltippen –, dann verbinden. Geht in Chrome und Edge am Computer und in Chrome auf Android (USB-C-Kabel). Ohne Treiber.</p>
     <div class="btns"><button class="b pri" id="serBtn">Mit Gerät verbinden</button></div>
   </div>
 
   <div class="card hide" id="flashCard">
     <h2>Firmware installieren / aktualisieren</h2>
     <ol style="margin:0 0 10px;padding-left:1.2em">
-      <li>Gerät per USB-C anstecken.</li>
+      <li>Gerät an der oberen USB-C-Buchse (DATEN) anstecken.</li>
       <li><b>Flash-Modus:</b> Läuft schon MicArray-Firmware drauf, genügt <i>Flash-Modus starten</i> (Port des Geräts wählen).
         Beim allerersten Mal: am ESP-Board <b>BOOT</b> halten, <b>RESET</b> kurz drücken, BOOT loslassen.</li>
       <li><i>Installieren</i> klicken und den Port <b>„USB JTAG/serial debug unit“</b> wählen. Beim ersten Mal „Gerät löschen“ ankreuzen. Danach startet das Gerät neu (sonst RESET drücken).</li>
@@ -339,7 +339,7 @@ function render() {
   $('#lvlBar').style.width = (s.rec ? Math.max(0, Math.min(100, (l + 90) / 90 * 100)) : 0) + '%';
   $('#setupBanner').classList.toggle('hide', !s.setup); $('#hostHint').textContent = 'http://' + (s.wifi ? s.wifi.host : '');
   $('#sDev').innerHTML = rows([
-    ['Akku', s.batt_mv ? `${pct(s.batt_mv)} % <span class="mut">(${(s.batt_mv / 1000).toFixed(2)} V)</span>${s.usb ? ' · lädt über USB' : ''}` : (s.usb ? 'USB' : '–')],
+    ['Akku', s.batt_mv ? `${pct(s.batt_mv)} % <span class="mut">(${(s.batt_mv / 1000).toFixed(2)} V)</span>${s.chg ? ' · lädt' : ''}` : (s.usb ? 'kein Akku – Strom über USB' : '–')],
     ['Aufnahme', s.rec ? `läuft <span class="mut">${esc((s.file || '').replace('/rec/', ''))}</span>` : 'aus'],
     s.sd && s.sd.fitted === false ? ['Speicher', 'keine SD-Karte verbaut – Aufnahmen gehen an den Server'] : ['SD-Karte', s.sd ? (s.sd.ok ? `${mb(s.sd.free_mb)} frei von ${mb(s.sd.total_mb)}${s.sd.on ? '' : ' · <span style="color:var(--warn)">Speichern aus</span>'}` : 'keine Karte') : '–'],
     ['Läuft seit', s.uptime != null ? dur(s.uptime) : '–'], ['Firmware', s.fw || '–']]);
@@ -349,6 +349,7 @@ function render() {
     w.up && ['Adresse', `<a href="http://${w.host}">${w.host}</a>`],
     ['Server', s.ws_enable ? (s.cloud ? '<b style="color:var(--grn)">verbunden</b>' : '<span class="mut">nicht verbunden</span>') + `<br><span class="mut">${esc(s.ws_url)}</span>` : 'aus'],
     ['Bluetooth', s.ble ? (s.ble_linked ? 'Empfänger verbunden' : 'bereit') : 'aus'],
+    ['USB', s.usb_host ? 'Rechner verbunden' + (s.usb_stream ? ' · Audio läuft' : '') : '<span class="mut">nicht verbunden</span>'],
     s.setup && ['Einrichtungs-WLAN', `offen: ${esc(s.ap)}`]]);
   const c = s.cal || {};
   $('#sCal').innerHTML = rows([

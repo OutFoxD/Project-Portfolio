@@ -89,6 +89,7 @@ bool imuUpsideDown() {
   if (Wire.requestFrom((int)ADDR, 6) != 6) return false;
   int16_t v[3];
   for (int i = 0; i < 3; i++) { uint8_t lo = Wire.read(), hi = Wire.read(); v[i] = (int16_t)(lo | (hi << 8)); }
-  // ±2 g: 16384 = 1 g. Auf dem Kopf: z < -0,8 g, x/y < 0,3 g
-  return v[2] < -13000 && abs(v[0]) < 5000 && abs(v[1]) < 5000;
+  // ±2 g: 16384 = 1 g. Auf dem Kopf: z < -0,8 g, x/y < 0,3 g. Im Deckel liegt der Sensor umgedreht.
+  int32_t z = IMU_IN_LID ? -(int32_t)v[2] : (int32_t)v[2];
+  return z < -13000 && abs(v[0]) < 5000 && abs(v[1]) < 5000;
 }
