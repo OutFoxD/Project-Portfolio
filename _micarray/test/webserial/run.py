@@ -23,32 +23,65 @@ status = {"device": "MicArray-3F2A", "fw": "x", "uptime": 5, "batt_mv": 3900, "r
 settings = {"name": "", "wifi_ssid": "", "ble": True, "idle_min": 5, "tap": 8, "led": 60, "onboard_led": True, "onboard_bright": 40, "tz": "CET", "bench": False}
 fails = []
 
-async def scenario(b, name, fake, steps, expect):
+ANDROID_UA = "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36"
+IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
+
+# Echtes ESP Web Tools (npm-Paket) für die Prüfung, ob die Übergabe an den echten Installer passt
+REAL_EWT = None
+def real_ewt():
+    global REAL_EWT
+    if REAL_EWT is None:
+        import urllib.request, tarfile, io
+        # dieselbe Hauptversion wie die Seite (esp-web-tools@10): die höchste 10.x
+        allv = json.load(urllib.request.urlopen("https://registry.npmjs.org/esp-web-tools"))["versions"]
+        ver = max((v for v in allv if v.startswith("10.") and "-" not in v), key=lambda v: tuple(int(x) for x in v.split(".")))
+        meta = allv[ver]
+        d = tempfile.mkdtemp()
+        tarfile.open(fileobj=io.BytesIO(urllib.request.urlopen(meta["dist"]["tarball"]).read())).extractall(d)
+        REAL_EWT = (os.path.join(d, "package", "dist", "web"), meta["version"])
+    return REAL_EWT
+
+async def scenario(b, name, fake, steps, expect, ua=None, mobile=False, real=False, init=None):
     fake = dict(fake); fake.setdefault("replies", {})
     fake["replies"].update({"info": info, "status": status, "settings": settings})
     if "diag" in fake: fake["replies"]["diag"] = fake.pop("diag")
-    ctx = await b.new_context(viewport={"width": 820, "height": 1400})
-    await ctx.route("https://unpkg.com/**", lambda r: r.fulfill(path=os.path.join(HERE, "fake_ewt.js"), content_type="text/javascript"))
+    opts = {"viewport": {"width": 412, "height": 915}, "is_mobile": True, "has_touch": True} if mobile else {"viewport": {"width": 820, "height": 1400}}
+    ctx = await b.new_context(user_agent=ua, **opts) if ua else await b.new_context(**opts)
+    if real:
+        dist, _ = real_ewt()
+        async def route(r):
+            f = r.request.url.split("/dist/web/")[-1].split("?")[0]
+            await r.fulfill(path=os.path.join(dist, f), content_type="text/javascript")
+        await ctx.route("https://unpkg.com/**", route)
+    else:
+        await ctx.route("https://unpkg.com/**", lambda r: r.fulfill(path=os.path.join(HERE, "fake_ewt.js"), content_type="text/javascript"))
+    if init: await ctx.add_init_script(init)
     await ctx.add_init_script("window.__FAKE=" + json.dumps(fake) + ";")
-    await ctx.add_init_script(path=os.path.join(HERE, "fake_port.js"))
+    if fake.get("ids"): await ctx.add_init_script(path=os.path.join(HERE, "fake_port.js"))
     pg = await ctx.new_page(); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
-    await pg.goto(URL); await pg.wait_for_timeout(500)
+    await pg.goto(URL); await pg.wait_for_timeout(700)
     for s in steps:
         if s[0] == "click": await pg.click(s[1])
         elif s[0] == "wait": await pg.wait_for_timeout(s[1])
+        elif s[0] == "js": await pg.evaluate(s[1])
     shot = os.path.join(tempfile.gettempdir(), f"webserial_{name}.png")
     await pg.screenshot(path=shot, full_page=True)
     res = await pg.evaluate("""() => ({ check: document.querySelector('#fwCheck').innerText, checkCls: document.querySelector('#fwCheck').className,
-        fwRows: document.querySelector('#fwRows').innerText, picks: window.__picks, log: window.__log, inst: document.querySelector('#instBtn').innerText,
+        fwRows: document.querySelector('#fwRows').innerText, picks: window.__picks, log: window.__log || [], inst: document.querySelector('#instBtn').innerText,
         safe: document.querySelector('#safeBanner').classList.contains('hide') ? '' : document.querySelector('#safeBanner').innerText,
         mods: document.querySelector('#mods') ? document.querySelector('#mods').innerText : '',
+        connected: document.querySelector('#serialCard').classList.contains('hide'),
+        serHint: document.querySelector('#serHint').innerText, serDisabled: document.querySelector('#serBtn').disabled,
+        con: document.querySelector('#con').innerText, cardInSystem: !!window.__cardInSystem, cardTop: !!window.__cardTop,
+        wideX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         guardBtn: !document.querySelector('#guardBtn').classList.contains('hide') })""")
     await ctx.close()
     problems = [f"Seitenfehler: {e}" for e in errs] + [m for ok, m in expect(res) if not ok]
+    if mobile and res["wideX"] > 0: problems.append(f"Seite breiter als das Handy ({res['wideX']} px seitlich)")
     print(("ok    " if not problems else "FEHLER ") + name + f"  ({shot})")
     for p in problems: print("       -", p)
-    if problems: print("       Protokoll:", res["log"][-14:], "\n       Banner:", res["check"]); fails.append(name)
+    if problems: print("       Protokoll:", res["log"][-16:], "\n       Banner:", res["check"]); fails.append(name)
 
 async def main():
     async with async_playwright() as p:
@@ -69,8 +102,12 @@ async def main():
             lambda r: [(r["picks"] == 2, f"Port-Auswahl {r['picks']}x – erwartet 1x Verbinden + 1x einmalig Flash-Port"),
                        ("> main BOOTLOADER" in r["log"], "nicht in den Flash-Modus geschickt"), ("EWT flasht rom" in r["log"], "Installer bekam nicht den Flash-Port"),
                        ("✓" in r["check"], "nach dem Umstieg nicht geprüft")])
-        await scenario(b, "tinyusb_flashport_bekannt", {"ids": TINY, "fw": "2.2.1", "elf": "", "newFw": "2.3", "newElf": "d27002980", "afterIds": True, "romGranted": True, "granted": True},
-            conn_install, lambda r: [(r["picks"] == 1, f"Port-Auswahl {r['picks']}x statt 1x"), ("✓" in r["check"], "nicht geprüft")])
+        await scenario(b, "bekanntes_geraet_verbindet_von_selbst", {"ids": TINY, "fw": "2.2.1", "elf": "", "newFw": "2.3", "newElf": "d27002980", "afterIds": True, "romGranted": True, "granted": True},
+            [("wait", 900), ("click", "#instBtn"), ("wait", 4500)],
+            lambda r: [(r["picks"] == 0, f"Port-Auswahl {r['picks']}x – bekanntes Gerät braucht keine"), ("✓" in r["check"], "nicht geprüft")])
+        await scenario(b, "anstecken_verbindet_von_selbst", {"ids": ESP, "fw": "2.3", "elf": "d27002980", "granted": True, "plugLater": True},
+            [("wait", 400), ("js", "window.__plug()"), ("wait", 1500)],
+            lambda r: [(r["connected"], "nach dem Anstecken nicht verbunden"), (r["picks"] == 0, "Auswahlfenster beim Anstecken")])
         await scenario(b, "esp_port_23_neu_installieren", {"ids": ESP, "fw": "2.3", "elf": "d27002980", "newFw": "2.3", "newElf": "d27002980"},
             [("click", "#serBtn"), ("wait", 900)], lambda r: [("Neu installieren" in r["inst"], "aktuelles Gerät: Knopf sollte 'Neu installieren' heißen"), ("aktuell" in r["fwRows"], "nicht als aktuell erkannt")])
         await scenario(b, "firmware_haengt_install_trotzdem", {"ids": COM, "fw": "2.2", "elf": "", "newFw": "2.3", "newElf": "d27002980", "mode": "silent"},
@@ -85,6 +122,42 @@ async def main():
             await scenario(b, "diagnose_sicherheitsmodus", {"ids": ESP, "fw": "2.3", "elf": "5e1f00c0f", "diag": diag_safe},
                 [("click", "#serBtn"), ("wait", 900), ("click", "nav button[data-t=diag]"), ("wait", 1500)],
                 lambda r: [("Sicherheitsmodus" in r["safe"], "Sicherheitsmodus nicht angezeigt"), (r["guardBtn"], "Freigeben-Knopf fehlt")])
+        # ---------- Handy (Android): USB über WebUSB, Web Serial dort nur Bluetooth ----------
+        A = dict(ua=ANDROID_UA, mobile=True)
+        await scenario(b, "handy_verbinden_diagnose_installieren", {"transport": "usb", "ids": ESP, "fw": "2.3", "elf": "d27002980", "newFw": "2.3", "newElf": "d27002980",
+                       "afterIds": True, "sameDevice": True, "diag": diag_blocked},
+            [("click", "#serBtn"), ("wait", 900), ("click", "nav button[data-t=diag]"), ("wait", 1300),
+             ("js", "window.__cardInSystem = !!document.querySelector('#t-system #flashCard')"),
+             ("click", "nav button[data-t=system]"), ("click", "#instBtn"), ("wait", 4500)],
+            lambda r: [(r["picks"] == 1, f"Geräte-Auswahl {r['picks']}x statt 1x"), ("BLUETOOTH-PICKER" not in r["log"], "Bluetooth-Auswahl statt USB"),
+                       ("gesperrt" in r["mods"], "Diagnose am Handy leer"), ("EWT flasht main" in r["log"], "Installer bekam das Gerät nicht"),
+                       ("✓" in r["check"], "keine Prüfung nach dem Installieren"),
+                       (r["cardInSystem"], "aktuelles Gerät: Firmware-Karte nicht im Reiter System")], **A)
+        await scenario(b, "update_verfuegbar_karte_oben", {"ids": ESP, "fw": "2.2.1", "elf": "", "granted": True},
+            [("wait", 900), ("click", "nav button[data-t=diag]"), ("wait", 600), ("js", "window.__cardTop = !!document.querySelector('#fwTop #flashCard')")],
+            lambda r: [(r["cardTop"], "Update verfügbar: Karte sollte oben stehen"), ("2.3 installieren" in r["inst"], f"Knopf heißt {r['inst']!r}")])
+        await scenario(b, "handy_COM_installieren_ohne_verbinden", {"transport": "usb", "ids": COM, "fw": "2.2.1", "elf": "", "newFw": "2.3", "newElf": "d27002980"},
+            [("click", "#instBtn"), ("wait", 4500)],
+            lambda r: [(r["picks"] == 1, f"Geräte-Auswahl {r['picks']}x statt 1x"), ("✓" in r["check"], "keine Prüfung nach dem Installieren")], **A)
+        await scenario(b, "handy_bekanntes_geraet", {"transport": "usb", "ids": COM, "fw": "2.3", "elf": "d27002980", "granted": True},
+            [("wait", 900)], lambda r: [(r["connected"], "bekanntes Gerät nicht verbunden"), (r["picks"] == 0, "Auswahlfenster trotz Freigabe")], **A)
+        await scenario(b, "handy_tinyusb_zu_23", {"transport": "usb", "ids": TINY, "fw": "2.2.1", "elf": "", "newFw": "2.3", "newElf": "d27002980", "afterIds": True},
+            conn_install, lambda r: [(r["picks"] == 2, f"Geräte-Auswahl {r['picks']}x – erwartet Verbinden + einmal Flash-Port"),
+                                    ("EWT flasht rom" in r["log"], "Installer bekam nicht den Flash-Port"), ("✓" in r["check"], "nicht geprüft")], **A)
+        await scenario(b, "iphone_ohne_usb", {}, [], lambda r: [("iPhone" in r["serHint"], "kein Hinweis fürs iPhone"), (r["serDisabled"], "Knopf nicht gesperrt")],
+            ua=IPHONE_UA, mobile=True, init="delete Navigator.prototype.serial; delete Navigator.prototype.usb;")
+        # ---------- gegen das echte ESP Web Tools: bekommt der Installer unser Gerät? ----------
+        try:
+            dist, ver = real_ewt(); print(f"       (echtes ESP Web Tools {ver})")
+            await scenario(b, "echter_installer_handy", {"transport": "usb", "ids": ESP, "fw": "2.2.1", "elf": ""},
+                [("click", "#serBtn"), ("wait", 900), ("click", "#instBtn"), ("wait", 2500)],
+                lambda r: [(r["picks"] == 1, f"Geräte-Auswahl {r['picks']}x statt 1x"), ("BLUETOOTH-PICKER" not in r["log"], "Bluetooth-Auswahl"),
+                           (r["log"].count("usb open main") >= 2, "echter Installer hat das Gerät nicht geöffnet")], real=True, **A)
+            await scenario(b, "echter_installer_computer", {"ids": COM, "fw": "2.2.1", "elf": ""},
+                [("click", "#serBtn"), ("wait", 900), ("click", "#instBtn"), ("wait", 2500)],
+                lambda r: [(r["picks"] == 1, f"Port-Auswahl {r['picks']}x statt 1x"), (r["log"].count("open main") >= 2, "echter Installer hat den Port nicht geöffnet")], real=True)
+        except OSError as e:
+            print(f"       (echtes ESP Web Tools nicht ladbar: {e} – übersprungen)")
         await b.close()
     print(f"\n{len(fails)} Fehler"); sys.exit(1 if fails else 0)
 asyncio.run(main())

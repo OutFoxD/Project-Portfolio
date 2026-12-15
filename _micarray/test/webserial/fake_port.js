@@ -1,11 +1,27 @@
-// Nachgebautes Gerät hinter Web Serial: Firmware antwortet auf @info/@status/@settings/@diag,
-// "BOOTLOADER" schickt es (bei TinyUSB) in den Flash-Modus = neuer Port; ein falscher Installer "flasht".
+// Nachgebautes Gerät hinter Web Serial (Computer) bzw. WebUSB (Android): Die Firmware antwortet auf
+// @info/@status/@settings/@diag; "BOOTLOADER" schickt sie (TinyUSB) in den Flash-Modus = neues USB-Gerät;
+// window.__flash(ok) ist das, was der Installer am Ende tut. __FAKE.transport: 'serial' (Standard) oder 'usb'.
 (() => {
   const P = window.__FAKE;
   const enc = new TextEncoder(), dec = new TextDecoder();
   window.__log = [];
   const log = m => window.__log.push(m);
   const dev = { fw: P.fw, elf: P.elf, mode: P.mode || 'ok', rom: false };
+  const ROM = { usbVendorId: 0x303A, usbProductId: 0x1001 };
+  // was die Firmware auf eine Zeile antwortet; push(text) schickt zurück
+  function firmware(name, line, push) {
+    log('> ' + name + ' ' + line);
+    if (dev.rom || dev.mode === 'silent') return;
+    if (line === 'BOOTLOADER') { window.__toRom(); return; }
+    const tag = line.startsWith('@') ? line.slice(1).split(' ')[0] : null;
+    const r = tag && P.replies[tag];
+    if (tag === 'info') setTimeout(() => push('@info ' + JSON.stringify({ ...P.replies.info, fw: dev.fw, elf: dev.elf }) + '\n'), 30);
+    else if (r) setTimeout(() => push('@' + tag + ' ' + JSON.stringify(r) + '\n'), 30);
+  }
+  window.__picks = 0;
+  const ev = new EventTarget();
+
+  // ---------- Web Serial (Computer) ----------
   function makePort(ids, name) {
     let push = null;
     const port = {
@@ -16,46 +32,87 @@
         if (!window.__present.includes(port)) throw Object.assign(new Error('device lost'), { name: 'NetworkError' });
         port.opened = true; log('open ' + name);
         port.readable = new ReadableStream({ start(c) { push = t => { try { c.enqueue(enc.encode(t)); } catch (e) { } }; port._close = () => { try { c.close(); } catch (e) { } }; } });
-        port.writable = new WritableStream({ write(chunk) {
-          for (const l of dec.decode(chunk).split('\n')) {
-            if (!l) continue;
-            log('> ' + name + ' ' + l);
-            if (dev.rom || dev.mode === 'silent') continue;
-            if (l === 'BOOTLOADER') { window.__toRom(); continue; }
-            const tag = l.startsWith('@') ? l.slice(1).split(' ')[0] : null;
-            const r = tag && P.replies[tag];
-            if (tag === 'info') setTimeout(() => push && push('@info ' + JSON.stringify({ ...P.replies.info, fw: dev.fw, elf: dev.elf }) + '\n'), 30);
-            else if (r) setTimeout(() => push && push('@' + tag + ' ' + JSON.stringify(r) + '\n'), 30);
-          }
-        } });
+        port.writable = new WritableStream({ write(chunk) { for (const l of dec.decode(chunk).split('\n')) if (l) firmware(name, l, t => push && push(t)); } });
       },
       async close() { if (!port.opened) throw Object.assign(new Error('not open'), { name: 'InvalidStateError' }); port.opened = false; port._close && port._close(); port.readable = null; port.writable = null; log('close ' + name); },
       async setSignals(s) { log('signals ' + JSON.stringify(s)); },
     };
     return port;
   }
-  const main = makePort(P.ids, 'main');
-  const rom = makePort({ usbVendorId: 0x303A, usbProductId: 0x1001 }, 'rom');
-  window.__present = [main];
+
+  // ---------- WebUSB (Android): CDC-ACM-Gerät mit Steuer- und Datenschnittstelle ----------
+  function makeUsb(ids, name) {
+    let queue = [], waiter = null;
+    const pushData = t => { queue.push(enc.encode(t)); if (waiter) { const w = waiter; waiter = null; w(); } };
+    const cdc = { interfaces: [
+      { interfaceNumber: 0, alternates: [{ interfaceClass: 2, endpoints: [{ type: 'interrupt', direction: 'in', endpointNumber: 3, packetSize: 8 }] }] },
+      { interfaceNumber: 1, alternates: [{ interfaceClass: 10, endpoints: [{ type: 'bulk', direction: 'in', endpointNumber: 1, packetSize: 64 }, { type: 'bulk', direction: 'out', endpointNumber: 2, packetSize: 64 }] }] }] };
+    const d = {
+      name, vendorId: ids.usbVendorId, productId: ids.usbProductId, deviceClass: 0, productName: name,
+      configurations: [cdc], configuration: null, opened: false, claimed: new Set(),
+      async open() { if (!window.__present.includes(d)) throw new DOMException('gone', 'NotFoundError'); d.opened = true; log('usb open ' + name); },
+      async close() { d.opened = false; d.claimed.clear(); queue = []; if (waiter) { const w = waiter; waiter = null; w(new DOMException('closed', 'AbortError')); } log('usb close ' + name); },
+      async selectConfiguration() { d.configuration = cdc; },
+      async claimInterface(n) { if (!d.opened) throw new DOMException('not open', 'InvalidStateError'); if (d.claimed.has(n)) throw new DOMException('claimed', 'InvalidStateError'); d.claimed.add(n); },
+      async releaseInterface(n) { d.claimed.delete(n); },
+      async controlTransferOut(setup) { if (!d.opened) throw new DOMException('not open', 'InvalidStateError'); if (setup.request === 0x22) log('usb signals ' + setup.value); return { status: 'ok' }; },
+      async transferIn() {
+        for (;;) {
+          if (!d.opened) throw new DOMException('closed', 'AbortError');
+          if (queue.length) { const b = queue.shift(); return { status: 'ok', data: new DataView(b.buffer) }; }
+          const err = await new Promise(r => { waiter = r; });
+          if (err) throw err;
+        }
+      },
+      async transferOut(ep, data) {
+        if (!d.opened || !d.claimed.has(1)) throw new DOMException('not claimed', 'InvalidStateError');
+        for (const l of dec.decode(data).split('\n')) if (l) firmware(name, l, pushData);
+        return { status: 'ok', bytesWritten: data.byteLength };
+      },
+    };
+    return d;
+  }
+
+  const usb = P.transport === 'usb';
+  const make = usb ? makeUsb : makePort;
+  const main = make(P.ids, 'main');
+  const rom = make(ROM, 'rom');
+  window.__present = P.plugLater ? [] : [main];
+  window.__plug = () => { window.__present = [main]; ev.dispatchEvent(Object.assign(new Event('connect'), { device: main, port: main })); };
   window.__granted = P.granted ? [main] : [];
   window.__toRom = () => {                           // TinyUSB-Firmware -> Flash-Modus: neues USB-Gerät
     log('-> Flash-Modus');
     window.__present = [rom]; dev.rom = true;
+    if (usb && main.opened) main.close();
     if (window.__granted.includes(main) && P.romGranted) window.__granted.push(rom);
   };
   window.__flash = ok => {                            // was der Installer am Ende tut
     if (ok) { dev.fw = P.newFw; dev.elf = P.newElf; }
     dev.rom = false;
-    if (P.afterIds) { window.__present = [rom]; }     // ab 2.3: derselbe Port wie im Flash-Modus
+    if (P.afterIds) {                                 // ab 2.3: derselbe Port wie im Flash-Modus
+      window.__present = [rom];
+      if (P.sameDevice && window.__granted.includes(main) && !window.__granted.includes(rom)) window.__granted.push(rom);
+      setTimeout(() => ev.dispatchEvent(Object.assign(new Event('connect'), { device: rom, port: rom })), 50);
+    }
   };
-  window.__picks = 0;
-  Object.defineProperty(navigator, 'serial', { configurable: true, value: {
-    async requestPort(opts) {
-      window.__picks++; log('PICKER ' + JSON.stringify(opts || {}));
-      const p = window.__present[0];
-      if (!window.__granted.includes(p)) window.__granted.push(p);
-      return p;
-    },
-    async getPorts() { return window.__granted.filter(p => window.__present.includes(p)); },
-  } });
+  const pick = (filters) => {
+    window.__picks++; log('PICKER ' + JSON.stringify(filters || {}));
+    const p = window.__present[0];
+    if (!window.__granted.includes(p)) window.__granted.push(p);
+    return p;
+  };
+  const evApi = { addEventListener: (t, f) => ev.addEventListener(t, f), removeEventListener: (t, f) => ev.removeEventListener(t, f) };
+  if (usb) {
+    // Android: Web Serial gibt es, aber nur für Bluetooth – USB-Geräte gibt es nur über WebUSB
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: { ...evApi,
+      async requestPort() { log('BLUETOOTH-PICKER'); throw new DOMException('No port selected', 'NotFoundError'); },
+      async getPorts() { return []; } } });
+    Object.defineProperty(navigator, 'usb', { configurable: true, value: { ...evApi,
+      async requestDevice(o) { return pick(o && o.filters); },
+      async getDevices() { return window.__granted.filter(p => window.__present.includes(p)); } } });
+  } else {
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: { ...evApi,
+      async requestPort(opts) { return pick(opts && opts.filters); },
+      async getPorts() { return window.__granted.filter(p => window.__present.includes(p)); } } });
+  }
 })();

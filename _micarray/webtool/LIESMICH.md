@@ -1,7 +1,7 @@
 # MicArray Web-Tool – Flashen und Einstellen im Browser
 
 Eine einzige Webseite, die direkt über das USB-Kabel mit dem MicArray spricht – ohne Treiber, ohne Arduino IDE, ohne Python.
-Wie bei Bootloader-Unlocks im Browser: Die Seite nutzt **Web Serial** (Chrome/Edge am Computer, Chrome auf Android ab Version 148).
+Wie bei Bootloader-Unlocks im Browser: Am Computer nutzt die Seite **Web Serial**, am Android-Handy **WebUSB** (dort listet Web Serial nur Bluetooth-Geräte). Bedienung und Ablauf sind auf beiden gleich. Geht in Chrome, Edge und Brave; nicht auf iPhone/iPad (Safari kann kein USB) – dort das WLAN des Geräts nutzen.
 Der ESP32-S3 meldet sich über seine eigene USB-Buchse als normales serielles USB-Gerät (CDC), das Windows, macOS, Linux und Android ohne Treiber kennen.
 
 **Was die Seite kann**
@@ -29,7 +29,7 @@ Web Serial läuft nur auf Seiten mit **https**. Am einfachsten mit GitHub Pages:
 
 ## Benutzen
 
-1. Seite in Chrome oder Edge öffnen, Gerät an der **oberen** USB-C-Buchse (DATEN) anstecken. Schläft es, kurz doppeltippen.
+1. Seite in Chrome, Edge oder Brave öffnen, Gerät an der **oberen** USB-C-Buchse (DATEN) anstecken – am Handy mit einem USB-C-Kabel (OTG). Schläft es, kurz doppeltippen. Ein schon einmal verbundenes Gerät verbindet sich von selbst (auch beim Anstecken und nach einem Neustart).
 2. **Einstellen:** *Mit Gerät verbinden* → Port wählen (heißt meist „USB Serial Device“, „MicArray“ oder ähnlich, Hersteller Espressif).
 3. **Flashen:** *Installieren* klicken. Bist du schon verbunden, nimmt der Installer genau diesen Port – kein zweites
    Auswahlfenster; sonst einmal den Port wählen. Beim ersten Mal „Gerät löschen“ ankreuzen. Danach verbindet sich die

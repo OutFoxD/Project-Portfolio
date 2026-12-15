@@ -73,11 +73,11 @@ Dazu: Status (Akku, Pegel, Verbindungen, Kalibrierung), Aufnahme starten/stoppen
 
 **Vier Wege zur Seite:**
 
-0. **Web-Tool im Browser** (empfohlen zum Flashen und Einrichten): eine Webseite auf GitHub Pages, die über das USB-Kabel mit dem Gerät spricht – Firmware installieren und alle Einstellungen, ohne Treiber, ohne Arduino IDE, ohne Python. Chrome/Edge am Computer, Chrome auf Android. Einrichtung siehe `webtool/LIESMICH.md`.
+0. **Web-Tool im Browser** (empfohlen zum Flashen und Einrichten): eine Webseite auf GitHub Pages, die über das USB-Kabel mit dem Gerät spricht – Firmware installieren, Diagnose und alle Einstellungen, ohne Treiber, ohne Arduino IDE, ohne Python. Chrome, Edge oder Brave – am Computer (Web Serial) und auf Android-Handys (WebUSB, USB-C-Kabel), mit demselben Ablauf; ein bekanntes Gerät verbindet sich von selbst, beim Installieren bleibt der Bildschirm an. Nicht auf iPhone/iPad. Einrichtung siehe `webtool/LIESMICH.md`.
 
 1. **Erster Start / Einrichtungs-WLAN**: Ist kein WLAN eingetragen, öffnet das Gerät ein eigenes WLAN **„MicArray-XXXX“**. Passwort ist der 8-stellige **Einrichtungscode** (aus der Chip-Kennung, steht auf dem Etikett, im seriellen Monitor und per USB-Befehl `CODE`). Handy verbinden → die Seite öffnet sich von selbst (sonst `http://192.168.4.1`). WLAN und Server eintragen, speichern, fertig. Später wieder öffnen: **Gerät 3 s auf den Kopf legen**, USB-Befehl `SETUP` oder Knopf im Web-Interface. Es schließt sich nach 15 min ohne Zugriff.
 2. **Im WLAN**: `http://micarray-xxxx.local` (die Adresse steht im Status; Android-Browser finden `.local` nicht immer, dann die IP nehmen). Benutzer **admin**, Passwort = Einrichtungscode, bis du ein eigenes setzt.
-3. **Über USB, ohne WLAN**: `python empfaenger/einstellungen.py` startet die Seite auf `http://localhost:8088`, dann **„Mit Gerät verbinden“** und den USB-Port wählen. Funktioniert in **Chrome und Edge am Computer** (Web Serial; nicht Safari/Firefox, nicht iPhone). Kein Passwort – wer das Kabel steckt, darf einstellen. Aufnahmen herunterladen und Firmware-Update gehen nur über WLAN.
+3. **Über USB, ohne WLAN**: `python empfaenger/einstellungen.py` startet die Seite auf `http://localhost:8088`, dann **„Mit Gerät verbinden“** und den USB-Port wählen. Funktioniert in **Chrome, Edge und Brave** am Computer und auf Android (nicht Safari/Firefox, nicht iPhone). Kein Passwort – wer das Kabel steckt, darf einstellen. Aufnahmen herunterladen und Firmware-Update gehen nur über WLAN.
 
 **Etikett**: Unter *System* steht ein QR-Code für das Einrichtungs-WLAN mit Gerätename und Code – ausdrucken und unter das Gerät kleben. Handy-Kamera drauf = verbunden. Derselbe Inhalt lässt sich auf einen NFC-Sticker (NTAG213/215, Eintrag „WLAN“, z. B. mit der App *NFC Tools*) schreiben – Android verbindet sich dann per Antippen.
 
@@ -147,7 +147,9 @@ ohne es weiter. Damit ein Absturz nie zur Neustart-Schleife wird:
   Bluetooth-Absturz durch, der auf dem Gerät die Schleife auslöste.)
 - **Einheiten**: Diagnose-Auswertung, Einstellungen, Klatsch-Kalibrierung (synthetische Klatscher).
 - **Web-Tool im Browser**: Verbinden, Installieren über denselben Port, Neu-Verbinden und Versionsprüfung,
-  Umstieg von TinyUSB-Firmware, Anzeige von Sperren und Sicherheitsmodus (Gerät und Installer nachgebaut).
+  Umstieg von TinyUSB-Firmware, Anzeige von Sperren und Sicherheitsmodus – am Computer (Web Serial) und als
+  Android-Handy (WebUSB), dazu iPhone-Hinweis und Seitenbreite am Handy. Gerät und Installer sind nachgebaut;
+  zusätzlich wird geprüft, dass das echte ESP Web Tools (npm, 10.x) das übergebene Gerät annimmt.
 - Der ESP32-S3-Emulator von Espressif (QEMU) taugt dafür nicht: Er bildet den ADC nicht nach, und jede Arduino-Firmware
   hängt dort schon in der ADC-Selbstkalibrierung von ESP-IDF, bevor der Sketch startet.
 

@@ -27,6 +27,10 @@ nav button{flex:1 1 auto;border:0;background:none;padding:8px 6px;font-size:14px
 nav button.act{background:var(--bg);color:var(--ink)}
 main{max-width:760px;margin:auto;padding:14px 12px 90px}
 main.wait section{display:none!important}
+#flashCard.compact ol{display:none}
+nav.off{opacity:.45;pointer-events:none}
+nav{scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+@media (max-width:420px){nav button{padding:8px 4px;font-size:13px}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
 .card h2{font-size:14px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
 .row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line)}
@@ -103,7 +107,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
   <nav id="tabs">
     <button data-t="status" class="act">Status</button>
     <button data-t="settings">Einstellungen</button>
-    <button data-t="files">Aufnahmen</button>
+    <button data-t="files" class="hide">Aufnahmen</button>
     <button data-t="system">System</button>
     <button data-t="diag">Diagnose</button>
   </nav>
@@ -113,17 +117,17 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
   <!-- Verbindung über USB (nur wenn die Seite nicht vom Gerät kommt) -->
   <div class="card hide" id="serialCard">
     <h2>Verbindung über USB</h2>
-    <p class="mut" style="margin-top:0">Gerät an der oberen USB-C-Buchse (DATEN) anstecken – am nackten Board die Buchse neben den Pins 5Vin/GND, Rückseite „USB“. Schläft es, kurz doppeltippen. Dann verbinden. Geht in Chrome und Edge am Computer und in Chrome auf Android (USB-C-Kabel). Ohne Treiber.</p>
+    <p class="mut" style="margin-top:0" id="serHint">Gerät an der oberen USB-C-Buchse (DATEN) anstecken – am nackten Board die Buchse neben 5Vin/GND oder die COM-Buchse. Am Handy mit einem USB-C-Kabel (OTG). Schläft es, kurz doppeltippen. Ein schon einmal verbundenes Gerät verbindet sich von selbst. Geht in Chrome, Edge und Brave – am Computer und auf Android, ohne Treiber.</p>
     <div class="btns"><button class="b pri" id="serBtn">Mit Gerät verbinden</button></div>
   </div>
 
-  <div class="card hide" id="flashCard">
+  <div id="fwTop"><div class="card hide" id="flashCard">
     <h2>Firmware installieren / aktualisieren</h2>
     <div id="fwRows"></div>
     <ol style="margin:10px 0 10px;padding-left:1.2em">
       <li>Gerät per USB anstecken – an der oberen Buchse (DATEN), am nackten Board an der Buchse neben 5Vin/GND oder an der COM-Buchse.</li>
-      <li><b>Installieren</b> klicken. Bist du oben schon verbunden, nimmt es genau diesen Port – kein zweites Auswahlfenster. Sonst einmal den Port wählen.</li>
-      <li>Danach verbindet sich die Seite von selbst wieder und prüft, ob die neue Firmware wirklich läuft.</li>
+      <li><b>Installieren</b> tippen. Ist die Seite verbunden, nimmt der Installer genau dieses Gerät – kein zweites Auswahlfenster. Sonst einmal das Gerät wählen (z. B. „USB JTAG/serial debug unit“ oder „USB Single Serial“).</li>
+      <li>Der Bildschirm bleibt dabei an. Danach verbindet sich die Seite von selbst wieder und prüft, ob die neue Firmware wirklich läuft.</li>
     </ol>
     <div class="btns">
       <span id="ewt" class="hide"><esp-web-install-button manifest="manifest.json">
@@ -134,7 +138,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
     </div>
     <div class="banner hide" id="fwCheck" style="margin:10px 0 0"></div>
     <p class="mut hide" id="noFw" style="margin:10px 0 0">Hier liegt noch keine Firmware (Ordner firmware/) – siehe Anleitung zum Web-Tool.</p>
-  </div>
+  </div></div>
 
   <div class="banner err hide" id="safeBanner"></div>
   <div class="banner err hide" id="connBanner"></div>
@@ -221,6 +225,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
 
   <!-- ================= SYSTEM ================= -->
   <section id="t-system" class="hide">
+    <div id="fwSys"></div>
     <div class="card" id="labelCard"><h2 class="noprint">Einrichtungs-Etikett</h2>
       <div class="label">
         <div id="qr"></div>
@@ -235,6 +240,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
     </div>
     <div class="card"><h2>Einrichtungs-WLAN</h2>
       <p class="mut" style="margin-top:0" id="apText"></p>
+      <div class="btns" style="margin:0 0 10px"><button class="b" id="copyCode">Code kopieren</button></div>
       <div class="btns"><button class="b" data-cmd="setup_on">Öffnen</button><button class="b" data-cmd="setup_off">Schließen</button></div>
     </div>
     <div class="card" id="otaCard"><h2>Firmware-Update</h2>
@@ -296,6 +302,102 @@ async function http(path, opts) {
   if (!r.ok && j.ok === undefined) j.ok = false;
   return j;
 }
+// ---------------- USB-Verbindung: am Computer Web Serial, am Handy WebUSB ----------------
+// Chrome (und Brave, Edge) auf Android haben zwar Web Serial, listen dort aber nur Bluetooth-Geräte. Am Handy spricht
+// die Seite deshalb – wie der Installer (ESP Web Tools) – selbst über WebUSB mit dem Gerät. Beide Buchsen des Boards
+// sind USB-CDC-ACM: die USB-Buchse des ESP und der COM-Chip CH343 („USB Single Serial“). Nach außen sieht ein
+// UsbPort aus wie ein SerialPort; der Rest der Seite merkt keinen Unterschied.
+const ANDROID = /Android/i.test(navigator.userAgent);
+const USE_USB = 'usb' in navigator && (!('serial' in navigator) || ANDROID);
+const HAS_LINK = USE_USB || 'serial' in navigator;
+const USB_FILTERS = [{ classCode: 2 }, { vendorId: 0x303A }];
+const usbHasClass = (d, c) => d.deviceClass === c ||
+  d.configurations.some(k => k.interfaces.some(i => i.alternates.some(a => a.interfaceClass === c)));
+class UsbPort {
+  constructor(dev) { this.device = dev; this._r = null; this._w = null; this._ep = null; this._ctl = 0; this._open = false; }
+  static of(dev) { UsbPort._m = UsbPort._m || new WeakMap(); let p = UsbPort._m.get(dev); if (!p) UsbPort._m.set(dev, p = new UsbPort(dev)); return p; }
+  getInfo() { return { usbVendorId: this.device.vendorId, usbProductId: this.device.productId }; }
+  get readable() { return this._open ? this._r : null; }
+  get writable() { return this._open ? this._w : null; }
+  async _ctrl(request, value, data) {
+    const r = await this.device.controlTransferOut({ requestType: 'class', recipient: 'interface', request, value, index: this._ctl }, data);
+    if (r.status !== 'ok') throw new Error('USB-Steuerbefehl abgelehnt');
+  }
+  async open({ baudRate }) {
+    if (this._open) throw Object.assign(new Error('Port ist schon offen'), { name: 'InvalidStateError' });
+    const d = this.device;
+    if (!d.opened) await d.open();
+    if (!d.configuration) await d.selectConfiguration(1);
+    const find = c => d.configuration.interfaces.find(i => i.alternates[0].interfaceClass === c);
+    const ctl = find(2), data = find(10) || ctl;
+    if (!ctl) { await d.close().catch(() => { }); throw new Error('Kein serielles USB-Gerät (CDC)'); }
+    this._ctl = ctl.interfaceNumber;
+    await d.claimInterface(ctl.interfaceNumber);
+    if (data !== ctl) await d.claimInterface(data.interfaceNumber);
+    const eps = data.alternates[0].endpoints.filter(e => e.type === 'bulk');
+    this._ep = { in: eps.find(e => e.direction === 'in'), out: eps.find(e => e.direction === 'out') };
+    const lc = new Uint8Array(7); new DataView(lc.buffer).setUint32(0, baudRate, true); lc[6] = 8;   // 8N1
+    await this._ctrl(0x20, 0, lc);                                          // SET_LINE_CODING
+    await this._ctrl(0x22, 0);                                              // DTR/RTS aus (wie ein frisch geöffneter Port)
+    const self = this, n = Math.max(64, this._ep.in.packetSize) * 16;
+    this._r = new ReadableStream({
+      async pull(c) {
+        for (;;) {
+          let r;
+          try { r = await d.transferIn(self._ep.in.endpointNumber, n); } catch (e) { try { c.error(e); } catch (x) { } return; }
+          if (r.status !== 'ok') { try { c.error(new Error('USB-Fehler ' + r.status)); } catch (x) { } return; }
+          if (r.data && r.data.byteLength) { c.enqueue(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength)); return; }
+        }
+      }
+    });
+    this._w = new WritableStream({
+      async write(chunk) { const r = await d.transferOut(self._ep.out.endpointNumber, chunk); if (r.status !== 'ok') throw new Error('USB-Fehler ' + r.status); }
+    });
+    this._open = true;
+  }
+  async setSignals({ dataTerminalReady, requestToSend }) {
+    await this._ctrl(0x22, (dataTerminalReady ? 1 : 0) | (requestToSend ? 2 : 0));
+  }
+  async close() {
+    if (!this._open) throw Object.assign(new Error('Port ist nicht offen'), { name: 'InvalidStateError' });
+    this._open = false; this._r = this._w = null;
+    try { await this._ctrl(0x22, 0); } catch (e) { }
+    try { await this.device.close(); } catch (e) { }                       // bricht auch ein wartendes transferIn ab
+  }
+}
+const LINK = {
+  // Port wählen lassen (Fenster des Browsers). opts.filters im Web-Serial-Format.
+  async request(opts) {
+    if (!USE_USB) return navigator.serial.requestPort(opts);
+    const f = opts && opts.filters ? opts.filters.map(x => ({ vendorId: x.usbVendorId, productId: x.usbProductId })) : USB_FILTERS;
+    return UsbPort.of(await navigator.usb.requestDevice({ filters: f }));
+  },
+  // schon freigegebene, angesteckte Ports
+  async granted() {
+    if (!HAS_LINK) return [];
+    if (!USE_USB) return navigator.serial.getPorts();
+    return (await navigator.usb.getDevices()).filter(d => usbHasClass(d, 2)).map(d => UsbPort.of(d));
+  },
+  // Der Installer fragt den Browser genau einmal nach einem Port – diese eine Frage beantworten wir selbst.
+  // handler(request) liefert unseren Port; request(opts) öffnet bei Bedarf doch das Auswahlfenster.
+  interceptInstaller(handler) {
+    if (USE_USB) {
+      const u = navigator.usb, orig = u.requestDevice.bind(u);
+      u.requestDevice = async o => {
+        delete u.requestDevice;
+        const p = await handler(async opts => opts && opts.filters
+          ? UsbPort.of(await orig({ filters: opts.filters.map(x => ({ vendorId: x.usbVendorId, productId: x.usbProductId })) }))
+          : UsbPort.of(await orig(o)));
+        return p.device;                                                    // der Installer nimmt das USB-Gerät selbst in die Hand
+      };
+    } else {
+      const ser = navigator.serial, orig = ser.requestPort.bind(ser);
+      ser.requestPort = async o => { delete ser.requestPort; return handler(async opts => orig(opts || o)); };
+    }
+  },
+  on(ev, fn) { if (USE_USB) navigator.usb.addEventListener(ev, fn); else if ('serial' in navigator) navigator.serial.addEventListener(ev, fn); }
+};
+
 // USB-Gerät hinter dem gewählten Port erkennen (Hersteller-/Produkt-ID)
 //  303A:1001 eingebaute USB-Seriell-Schnittstelle des ESP32-S3: Firmware ab 2.3 UND der Flash-Modus (Bootloader)
 //  303A:0002 USB-Buchse mit Firmware bis 2.2 (TinyUSB) – zum Flashen muss der ESP erst in den Flash-Modus
@@ -320,12 +422,15 @@ const SER = {
   port: null, writer: null, reader: null, q: {}, buf: '', usb: null, rx: 0, replies: 0, lastReply: 0, fails: 0,
   quiet: false,            // Port wird gerade bewusst abgegeben (Installieren) – keine "getrennt"-Meldung
   async connect() {        // Port wählen (Fenster des Browsers) und verbinden
-    if (!('serial' in navigator)) { toast('Dieser Browser kann kein Web Serial – bitte Chrome oder Edge am Computer', true); return; }
+    if (!HAS_LINK) { toast(noLinkText(), true); return; }
     let p;
-    try { p = await navigator.serial.requestPort(); } catch (e) { toast('Nicht verbunden: ' + e.message, true); return; }
-    await this.open(p, true);
+    try { p = await LINK.request(); } catch (e) { if (e.name !== 'NotFoundError') toast('Nicht verbunden: ' + e.message, true); return; }
+    await this.open(p, 'manual');
   },
-  async open(p, loud) {    // einen schon freigegebenen Port öffnen; true = Firmware antwortet
+  // einen schon freigegebenen Port öffnen; true = Firmware antwortet.
+  // how: 'manual' (Knopf), 'auto' (bekanntes Gerät, still verbinden), 'quiet' (nach dem Installieren)
+  async open(p, how) {
+    const loud = how === 'manual' || how === true;
     try { await p.open({ baudRate: 115200 }); } catch (e) { if (loud) toast('Nicht verbunden: ' + e.message, true); return false; }
     this.port = p; this.quiet = false;
     // DTR setzen: Die USB-Buchse des ESP sendet erst, wenn das Terminal „bereit“ meldet.
@@ -340,7 +445,7 @@ const SER = {
     connRender();
     await this.write('STREAM OFF\n').catch(() => { });
     try { INFO = await this.req('info', '', 2500); label(); if (loud) toast('Verbunden'); start(); fwRender(); return true; }
-    catch (e) { if (loud) connProblem(); fwRender(); return false; }
+    catch (e) { if (how !== 'quiet') connProblem(); fwRender(); return false; }
   },
   async write(t) { await this.writer.write(new TextEncoder().encode(t)); },
   async close(quiet) {     // quiet: zum Installieren abgeben
@@ -634,7 +739,7 @@ function renderDiag(d) {
   $('#sysRows').innerHTML = rows([
     ['Firmware', esc(d.fw) + (d.elf ? ` <span class="mut">${esc(d.elf)}</span>` : '')], ['Läuft seit', dur(d.uptime)],
     ['Letzter Start', esc(d.reset) + (g.last_was_crash && g.last_crash_during ? ` <span class="mut">beim Start von ${esc(g.last_crash_during)}</span>` : '') +
-      (g.crashes ? ` <span class="mut">· ${g.crashes} Absturz/Abstürze in Folge</span>` : '')],
+      (g.crashes ? ` <span class="mut">· ${g.crashes} ${g.crashes == 1 ? 'Absturz' : 'Abstürze'} in Folge</span>` : '')],
     ['Chip', `${esc(y.chip)} rev ${y.rev} · ${y.mhz} MHz · ${y.flash_mb} MB Flash`],
     ['PSRAM', y.psram_kb ? `${y.psram_free_kb} kB frei von ${y.psram_kb} kB` : '<b style="color:var(--red)">nicht erkannt</b>'],
     ['Arbeitsspeicher', `${y.heap_free_kb} kB frei <span class="mut">(Minimum ${y.heap_min_kb} kB)</span>`],
@@ -643,11 +748,13 @@ function renderDiag(d) {
 }
 
 function show(t) {
+  if (t !== tab) fwJustChecked = false;
   tab = t; $$('nav button').forEach(b => b.classList.toggle('act', b.dataset.t === t));
   $$('main section').forEach(s => s.classList.toggle('hide', s.id !== 't-' + t));
   $('#saveBar').style.display = (t === 'settings' && dirty) ? 'block' : 'none';
   if (t === 'files') loadFiles().catch(e => toast(e.message, true));
   if (t === 'diag') { connRender(); pollDiag(true); }
+  fwPlace();
 }
 
 async function start() {
@@ -686,8 +793,25 @@ $('#conIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preven
 const FW = { version: '', elf: '' };          // was hier zum Installieren liegt (manifest.json)
 const FLASH = { busy: false, port: null, ids: null, before: null };
 const fwShort = v => String(v || '').split(' ')[0];
+// Wo steht die Firmware-Karte? Oben, solange nicht verbunden, ein Update ansteht, installiert wird oder das
+// Ergebnis gerade angezeigt wird – sonst klein im Reiter System (am Handy sonst vor jedem Reiter eine lange Karte).
+let fwJustChecked = false;
+function fwCurrent() {
+  if (!(SER.port && started && INFO.fw)) return null;
+  return FW.elf && INFO.elf ? FW.elf === INFO.elf : fwShort(FW.version) === INFO.fw;
+}
+function fwPlace() {
+  if (MODE !== 'serial') return;
+  const card = $('#flashCard'), cur = fwCurrent();
+  const top = cur !== true || FLASH.busy || fwJustChecked;
+  const at = top ? $('#fwTop') : $('#fwSys');
+  if (card.parentNode !== at) at.appendChild(card);
+  card.classList.toggle('compact', cur === true && !FLASH.busy);
+  $('#tabs').classList.toggle('off', !SER.port || !started);
+}
 function fwRender() {
   if (MODE !== 'serial') return;
+  fwPlace();
   const dev = SER.port && started && INFO.fw ? INFO : null;
   const here = FW.version ? `${esc(FW.version)}` : '<span class="mut">…</span>';
   let state = '';
@@ -715,33 +839,36 @@ async function tinyToRom(requestPort) {
   await SER.close(true);
   for (let i = 0; i < 12; i++) {
     await sleep(250);
-    const p = (await navigator.serial.getPorts()).find(isRomPort);
+    const p = (await LINK.granted()).find(isRomPort);
     if (p) return p;
   }
   fwCheck('Einmalig: Der ESP ist jetzt im Flash-Modus und meldet sich als neuer Port <b>„USB JTAG/serial debug unit“</b> – im Fenster wählen. Ab Firmware 2.3 ist es immer derselbe Port.');
   return requestPort({ filters: [{ usbVendorId: 0x303A, usbProductId: 0x1001 }] });
 }
 
-// Der Installer fragt den Browser nach einem Port – für genau diesen einen Aufruf antworten wir selbst.
+// Der Installer fragt den Browser nach einem Port – für genau diesen einen Aufruf antworten wir selbst
+// (am Computer navigator.serial.requestPort, am Handy navigator.usb.requestDevice).
 function handOverPort() {
-  const ser = navigator.serial, orig = ser.requestPort.bind(ser);
-  ser.requestPort = async opts => {
-    delete ser.requestPort;                        // nur dieses eine Mal
+  LINK.interceptInstaller(async request => {
     let p;
+    FLASH.busy = true;                             // ab jetzt verbindet sich die Seite nicht von selbst
     FLASH.before = SER.port && started ? { fw: INFO.fw, elf: INFO.elf } : null;
-    if (SER.port) {
-      const kind = SER.usb && SER.usb.kind;
-      FLASH.ids = SER.port.getInfo();
-      if (kind === 'tiny') p = await tinyToRom(orig);
-      else { p = SER.port; await SER.close(true); }
-    } else {
-      p = await orig(opts);                        // noch nicht verbunden: einmal wählen
-      FLASH.ids = p.getInfo();
-    }
-    FLASH.busy = true; FLASH.port = p;
+    try {
+      if (SER.port) {
+        const kind = SER.usb && SER.usb.kind;
+        FLASH.ids = SER.port.getInfo();
+        if (kind === 'tiny') p = await tinyToRom(request);
+        else { p = SER.port; await SER.close(true); }
+      } else {
+        p = await request();                       // noch nicht verbunden: einmal wählen
+        FLASH.ids = p.getInfo();
+      }
+    } catch (e) { FLASH.busy = false; throw e; }
+    FLASH.port = p;
+    wake(true);
     fwCheck('Installation läuft im Fenster des Installers. Danach verbindet sich die Seite wieder und prüft die Firmware.');
     return p;
-  };
+  });
 }
 
 // Nach dem Schließen des Installer-Fensters: Port wieder öffnen und die Firmware fragen
@@ -751,27 +878,59 @@ async function afterFlash() {
   let answered = false;
   for (let i = 0; i < 40 && !answered; i++) {        // ~25 s: Neustart des ESP, USB meldet sich neu an
     await sleep(i ? 600 : 300);
-    const ports = await navigator.serial.getPorts();
+    const ports = await LINK.granted();
     const p = ports.find(x => x === FLASH.port && !x.readable) || ports.find(x => sameIds(x, FLASH.ids) && !x.readable) ||
               ports.find(x => isRomPort(x) && !x.readable);
     if (!p) continue;
-    answered = await SER.open(p, false);
+    answered = await SER.open(p, 'quiet');
     if (!answered && SER.port) await SER.close(true);  // Firmware startet noch – gleich nochmal
   }
   FLASH.busy = false;
+  wake(false);
   if (!answered) {
-    fwCheck('Nach dem Installieren antwortet keine Firmware. RESET am Board drücken und oben neu verbinden – die Konsole unter <i>Diagnose</i> zeigt dann die Startmeldungen.', 'err');
+    fwCheck('Nach dem Installieren antwortet keine Firmware. RESET am Board drücken – die Seite verbindet sich dann von selbst (sonst oben neu verbinden); die Konsole unter <i>Diagnose</i> zeigt die Startmeldungen.', 'err');
     $('#serialCard').classList.remove('hide');
     return;
   }
   const dev = INFO, want = FW.elf, wantV = fwShort(FW.version);
   const ok = want && dev.elf ? dev.elf === want : dev.fw === wantV;
   const before = FLASH.before;
-  if (ok) fwCheck(`✓ Firmware <b>${esc(dev.fw)}</b>${dev.elf ? ` (${esc(dev.elf)})` : ''} läuft – Installation geprüft.`, 'ok');
+  fwJustChecked = true;
+  if (ok) { fwCheck(`✓ Firmware <b>${esc(dev.fw)}</b>${dev.elf ? ` (${esc(dev.elf)})` : ''} läuft – Installation geprüft.`, 'ok'); toast(`Firmware ${dev.fw} läuft`); }
   else if (before && (before.elf ? before.elf === dev.elf : before.fw === dev.fw))
     fwCheck(`Auf dem Gerät läuft weiter die alte Firmware ${esc(dev.fw)}${dev.elf ? ` (${esc(dev.elf)})` : ''}. Wurde die Installation abgebrochen? Nochmal <i>Installieren</i>.`, 'err');
-  else fwCheck(`✗ Das Gerät meldet Firmware ${esc(dev.fw)}${dev.elf ? ` (${esc(dev.elf)})` : ''}, erwartet war ${esc(FW.version)}${want ? ` (${esc(want)})` : ''}. Seite mit Strg+F5 neu laden und nochmal installieren.`, 'err');
+  else fwCheck(`✗ Das Gerät meldet Firmware ${esc(dev.fw)}${dev.elf ? ` (${esc(dev.elf)})` : ''}, erwartet war ${esc(FW.version)}${want ? ` (${esc(want)})` : ''}. Seite neu laden (am Computer Strg+F5) und nochmal installieren.`, 'err');
   fwRender();
+}
+
+// Bildschirm anlassen, solange installiert wird (am Handy würde er sonst ausgehen und die Übertragung bremsen)
+let wakeLock = null;
+async function wake(on) {
+  try {
+    if (on && !wakeLock && 'wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!on && wakeLock) { const w = wakeLock; wakeLock = null; await w.release(); }
+  } catch (e) { }
+}
+
+// Ein schon freigegebenes Gerät verbindet sich von selbst: beim Öffnen der Seite, beim Anstecken, nach einem
+// Neustart des Geräts und wenn man zur Seite zurückkehrt. Mehrere bekannte Geräte: die USB-Buchse des ESP zuerst.
+let autoBusy = false;
+async function autoConnect() {
+  if (MODE !== 'serial' || SER.port || FLASH.busy || autoBusy || !HAS_LINK) return;
+  autoBusy = true;
+  try {
+    const rank = { esp: 0, tiny: 1, com: 2 };
+    const ports = (await LINK.granted()).filter(p => !p.readable)
+      .sort((a, b) => (rank[usbKind(a.getInfo()).kind] ?? 3) - (rank[usbKind(b.getInfo()).kind] ?? 3));
+    if (ports.length && !SER.port && !FLASH.busy) await SER.open(ports[0], 'auto');
+  } catch (e) { } finally { autoBusy = false; }
+}
+function noLinkText() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return ios ? 'iPhone und iPad können im Browser nicht über USB verbinden. Am Computer oder Android-Handy öffnen – oder über das WLAN des Geräts (Einrichtungs-WLAN, dann http://192.168.4.1).'
+             : 'Dieser Browser kann nicht über USB verbinden – Chrome, Edge oder Brave nehmen (am Computer oder auf Android).';
 }
 
 async function setupFlash() {
@@ -787,7 +946,7 @@ async function setupFlash() {
   fwRender();
   $('#ewt').classList.remove('hide');
   // vor dem Installer an der Reihe (Capture): Port übergeben statt neu wählen lassen
-  $('#ewt').addEventListener('click', () => { if ('serial' in navigator && !FLASH.busy) handOverPort(); }, true);
+  $('#ewt').addEventListener('click', () => { if (HAS_LINK && !FLASH.busy) handOverPort(); }, true);
   // Installer-Fenster zu -> wieder verbinden und prüfen
   new MutationObserver(ms => {
     for (const m of ms) for (const n of m.removedNodes) if (n.nodeName === 'EWT-INSTALL-DIALOG') afterFlash();
@@ -795,9 +954,23 @@ async function setupFlash() {
   import('https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module').catch(() => toast('ESP Web Tools nicht geladen (offline?)', true));
 }
 
+$('#copyCode').onclick = async () => {
+  try { await navigator.clipboard.writeText(INFO.setup_code || ''); toast('Code kopiert'); }
+  catch (e) { toast('Kopieren geht hier nicht – Code: ' + (INFO.setup_code || ''), true); }
+};
 if (MODE === 'serial') {
   $('#serialCard').classList.remove('hide'); $('main').classList.add('wait'); setupFlash();
   $('#otaCard').classList.add('hide');
+  if (!HAS_LINK) { $('#serHint').textContent = noLinkText(); $('#serBtn').disabled = true; }
+  else {
+    LINK.on('connect', () => setTimeout(autoConnect, 400));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (FLASH.busy) wake(true);                   // die Sperre endet, wenn die Seite kurz verdeckt war
+      autoConnect();
+    });
+    autoConnect();
+  }
 } else start();
 setInterval(() => { if (MODE === 'http' || (SER.port && started)) poll(); }, 2000);
 setInterval(() => { if (tab === 'diag') { connRender(); if (MODE === 'http' || (SER.port && started)) pollDiag(false); } }, 600);
