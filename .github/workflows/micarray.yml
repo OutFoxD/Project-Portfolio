@@ -2,13 +2,18 @@
 # mic array and changes its settings over USB, straight from Chrome or Edge (Web Serial, ESP Web Tools).
 # The source lives in _micarray/ (folders starting with _ aren't published).
 #
-# 1. test:  host tests – the whole firmware boots on the PC with missing / failing parts (no crash, no
-#           reboot loop), the self-test logic, and the web tool's install flow in Chrome.
-# 2. build: only if the tests pass. Compiles with arduino-cli and – on main – puts the four flash parts
-#           into micarray/firmware/, commits that and re-runs the Pages deploy (a push with the Actions token
-#           doesn't start it on its own). Branches named micarray-* run everything but publish nothing.
-#           (Espressif's QEMU can't be used as a further gate: it doesn't model the ESP32-S3 ADC, and every
-#           Arduino build hangs in ESP-IDF's ADC self-calibration at boot, before any sketch code runs.)
+# Three jobs run side by side, a fourth publishes when all three pass (about 4 min instead of 7):
+# 1. simulator: unit tests and the whole firmware booting on the PC with missing / failing parts (no crash,
+#               no reboot loop), the self-test logic, the receiver.
+# 2. browser:   the web tool's connect and install flow in Chrome (needs two diagnostics samples from the
+#               simulator – it builds the simulator itself and runs just those two scenarios).
+# 3. build:     compiles with arduino-cli (compile results are cached, so mostly only changed files compile)
+#               and packs everything that changes on the page.
+# 4. publish:   only on main and only if 1–3 pass: puts the package on the page, commits it and re-runs the
+#               Pages deploy (a push with the Actions token doesn't start it on its own). Branches named
+#               micarray-* run 1–3 but publish nothing.
+#               (Espressif's QEMU can't be used as a further gate: it doesn't model the ESP32-S3 ADC, and every
+#               Arduino build hangs in ESP-IDF's ADC self-calibration at boot, before any sketch code runs.)
 name: Build MicArray firmware
 
 on:
@@ -39,7 +44,28 @@ env:
   FQBN: esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,UploadMode=default,PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB
 
 jobs:
-  test:
+  simulator:
+    name: "Tests: firmware on the PC"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Tools for the tests
+        run: pip install --quiet numpy websockets
+
+      - name: Regenerate the page (the simulated firmware serves it)
+        run: python3 _micarray/tools/build_ui.py
+
+      - name: Unit tests, boot simulation and receiver
+        run: sh _micarray/test/run_all.sh
+
+  browser:
+    name: "Tests: web tool in Chrome"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -51,19 +77,21 @@ jobs:
 
       - name: Tools for the tests
         # Chrome itself is already on the runner; Playwright only drives it
-        run: pip install --quiet numpy playwright websockets
+        run: pip install --quiet playwright
 
-      - name: Regenerate the page (the simulator and the browser test use it)
+      - name: Regenerate the page
         run: python3 _micarray/tools/build_ui.py
 
-      - name: Firmware on the PC – unit tests and boot simulation
-        run: sh _micarray/test/run_all.sh
+      - name: Diagnostics samples from the boot simulation (the browser test shows them)
+        run: |
+          sh _micarray/test/hostsim/build.sh
+          python3 _micarray/test/hostsim/run.py ble_absturz_beim_start,absturz_zur_laufzeit_wird_sicherheitsmodus
 
       - name: Web tool in Chrome – connect, install over the same port, check the version
         run: python3 _micarray/test/webserial/run.py
 
   build:
-    needs: test
+    name: Compile
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -93,13 +121,25 @@ jobs:
           path: ~/.arduino15
           key: arduino15-esp32-${{ env.ESP32_CORE }}
 
+      - name: Restore earlier compile results
+        # Object files of the core and its libraries from the last run (saved again at the end of this job).
+        # arduino-cli recompiles whatever is newer than its object file – the sketch itself always, because
+        # the checkout gives its files fresh timestamps; that part is small.
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/micarray-build
+            ~/.cache/arduino
+          key: micarray-build-${{ env.ESP32_CORE }}-${{ github.sha }}
+          restore-keys: micarray-build-${{ env.ESP32_CORE }}-
+
       - name: Regenerate the page
         # MICARRAY_BUILD gives every build its own download addresses (?v=commit), so no cache serves old firmware
         run: MICARRAY_BUILD=${GITHUB_SHA::7} python3 _micarray/tools/build_ui.py --site micarray --head _micarray/site_head.html
 
       - name: Compile
         run: |
-          if ! arduino-cli compile --fqbn "$FQBN" --export-binaries _micarray/MicArray > "$RUNNER_TEMP/build.log" 2>&1; then
+          if ! arduino-cli compile --fqbn "$FQBN" --build-path ~/micarray-build --export-binaries _micarray/MicArray > "$RUNNER_TEMP/build.log" 2>&1; then
             cat "$RUNNER_TEMP/build.log"
             # the first errors as annotations, so they show on the run page
             grep -E "error|Error" "$RUNNER_TEMP/build.log" | head -10 | while IFS= read -r l; do echo "::error::$l"; done
@@ -113,7 +153,7 @@ jobs:
         # code lands at the same addresses as in the crashing build); the function names show up in this log.
         if: hashFiles('_micarray/tools/backtrace.txt') != ''
         run: |
-          ELF=_micarray/MicArray/build/esp32.esp32.esp32s3/MicArray.ino.elf
+          ELF=~/micarray-build/MicArray.ino.elf
           A2L=$(find ~/.arduino15/packages/esp32/tools -name 'xtensa-esp32s3-elf-addr2line' | head -1)
           grep -oE '0x4[0-9a-fA-F]{7}' _micarray/tools/backtrace.txt | awk '!seen[$0]++' | xargs "$A2L" -pfiaC -e "$ELF"
 
@@ -123,8 +163,7 @@ jobs:
           B=_micarray/MicArray/build/esp32.esp32.esp32s3
           python3 _micarray/tools/fw_fingerprint.py "$B/MicArray.ino.bin" micarray/manifest.json _micarray/webtool/manifest.json
 
-      - name: Put the firmware on the page
-        if: github.ref == 'refs/heads/main'
+      - name: Pack what changes on the page
         run: |
           set -e
           B=_micarray/MicArray/build/esp32.esp32.esp32s3
@@ -133,13 +172,36 @@ jobs:
           cp "$(find ~/.arduino15/packages/esp32/hardware/esp32 -name boot_app0.bin | head -1)" micarray/firmware/
           rm -rf _micarray/MicArray/build
           ls -l micarray/firmware
+          git add -A micarray _micarray
+          git diff --cached --name-only --diff-filter=d > "$RUNNER_TEMP/changed.txt"   # ohne gelöschte Dateien (tar fände sie nicht)
+          cat "$RUNNER_TEMP/changed.txt"
+          tar -czf "$RUNNER_TEMP/site.tgz" -T "$RUNNER_TEMP/changed.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: micarray-site
+          path: ${{ runner.temp }}/site.tgz
+          retention-days: 7
+
+  publish:
+    needs: [simulator, browser, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: micarray-site
+          path: ${{ runner.temp }}
 
       - name: Commit and redeploy
-        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
+          tar -xzf "$RUNNER_TEMP/site.tgz"
           git config user.name  "micarray-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A micarray _micarray

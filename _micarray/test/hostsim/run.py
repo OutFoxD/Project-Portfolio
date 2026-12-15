@@ -489,7 +489,7 @@ def chip_temperatur():
     b = d.boot("temp_hang", cmds=DIAG); check(b.kind == "ran" and b.mod("temp")["state"] == "gesperrt", "Temperatur nicht gesperrt", b)
 
 for f in SCEN:
-    if ONLY and ONLY not in f.__name__: continue
+    if ONLY and not any(o in f.__name__ for o in ONLY.split(",")): continue   # mehrere mit Komma
     try:
         f(); print(f"ok    {f.__name__}")
     except AssertionError as e:
