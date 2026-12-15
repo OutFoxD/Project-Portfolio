@@ -80,7 +80,7 @@ async def scenario(b, name, fake, steps, expect, ua=None, mobile=False, real=Fal
         wideX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         guardBtn: !document.querySelector('#guardBtn').classList.contains('hide'),
         banner: document.querySelector('#connBanner').classList.contains('hide') ? '' : document.querySelector('#connBanner').innerText,
-        mid: window.__mid || {}, bleVal: window.__bleVal })""")
+        mid: window.__mid || {}, bleVal: window.__bleVal, dev: document.querySelector('#dev').innerText, menu: window.__menu || '' })""")
     await ctx.close()
     problems = [f"Seitenfehler: {e}" for e in errs] + [m for ok, m in expect(res) if not ok]
     if mobile and res["wideX"] > 0: problems.append(f"Seite breiter als das Handy ({res['wideX']} px seitlich)")
@@ -174,6 +174,21 @@ async def main():
             [("wait", 900), ("click", "nav button[data-t=settings]"), ("wait", 400), ("select", "select[name=ble]", "0"), ("wait", 300),
              ("js", "window.__bleVal = document.querySelector('select[name=ble]').value")],
             lambda r: [(not sets(r), "trotz Abbrechen gesendet: " + str(sets(r))), (r["bleVal"] == "1", f"Auswahl nicht zurückgesetzt: {r['bleVal']!r}")])
+        # ---------- mehrere Geräte: wechseln, hinzufügen, trennen ----------
+        two = {"ids": ESP, "fw": "2.4.1", "elf": "aaaaaaaaa", "granted": True, "second": {"ids": COM, "fw": "2.4.0", "elf": "bbbbbbbbb", "device": "MicArray-BEEF", "granted": True}}
+        menu = ("js", "window.__menu = (window.__menu || '') + ' || ' + document.querySelector('#devMenu').innerText")
+        for nm, extra in (("mehrere_geraete_wechseln", {}), ("handy_mehrere_geraete_wechseln", A)):
+            await scenario(b, nm, dict(two, transport="usb") if extra else two,
+                [("wait", 1200), ("click", "#devBtn"), ("wait", 300), menu, ("click", "#devMenu [data-dev='1']"), ("wait", 1500),
+                 ("js", "window.__mid = { dev: document.querySelector('#dev').innerText }"),
+                 ("click", "#devBtn"), ("wait", 300), menu, ("click", "#devMenu [data-dev='off']"), ("wait", 1800)],
+                lambda r: [("MicArray-3F2A" in r["menu"].split("||")[1] and "Gerät" in r["menu"].split("||")[1], "Menü zeigt die Geräte nicht: " + r["menu"]),
+                           (r["mid"].get("dev") == "MicArray-BEEF", f"nach dem Wechsel: {r['mid']}"), ("> second @info" in r["log"], "zweites Gerät nicht gefragt"),
+                           ("MicArray-BEEF" in r["menu"].split("||")[2] and "MicArray-3F2A" in r["menu"].split("||")[2], "Namen nicht gemerkt: " + r["menu"]),
+                           (not r["connected"], "nach Trennen wieder verbunden")], **extra)
+        await scenario(b, "zuletzt_benutztes_geraet_zuerst", two, [("wait", 1500)],
+            lambda r: [(r["dev"] == "MicArray-BEEF", f"verbunden mit {r['dev']!r} statt dem zuletzt benutzten")],
+            init="localStorage.setItem('micarray.last', '6790:21971:')")
         # ---------- Firmware antwortet nicht gleich: weiter fragen, Konsole erreichbar, Neustart ----------
         mid = ("js", "window.__mid = { banner: document.querySelector('#connBanner').innerText, diagDis: document.querySelector('nav button[data-t=diag]').classList.contains('dis'), "
                      "setDis: document.querySelector('nav button[data-t=settings]').classList.contains('dis'), navOff: document.querySelector('#tabs').classList.contains('off') }")

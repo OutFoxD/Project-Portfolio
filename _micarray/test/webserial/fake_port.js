@@ -9,41 +9,44 @@
   // mode: 'ok', 'silent' (hängt), 'rom' (steht im Flash-Modus: "waiting for download", antwortet nie).
   // P.lateMs: die Firmware startet beim ersten Öffnen gerade erst und antwortet so lange nicht (Startmeldungen kommen).
   // P.lateAfterFlash: dasselbe nach dem Installieren. Steuerleitungen: RTS an + DTR aus = RESET gedrückt.
-  const dev = { fw: P.fw, elf: P.elf, mode: P.mode || 'ok', rom: false, bootAt: 0, booted: false, sig: { dtr: false, rts: false }, held: false };
-  let pushNow = null;                                  // an den gerade offenen Port senden
-  const bootLines = () => pushNow && pushNow('ESP-ROM:esp32s3-20210327\nrst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)\n# MicArray ' + dev.fw + ' (' + dev.elf + ') startet …\n');
-  const romLines = () => pushNow && pushNow('ESP-ROM:esp32s3-20210327\nrst:0x1 (POWERON),boot:0x0 (DOWNLOAD(USB/UART0))\nwaiting for download\n');
-  function signals(dtr, rts) {                         // Auto-Reset-Schaltung bzw. USB-Buchse des ESP
-    dev.sig = { dtr, rts };
-    if (rts && !dtr) { dev.held = true; return; }
-    if (dev.held) {
-      dev.held = false;
-      if (dtr) { dev.mode = 'rom'; log('RESET Flash-Modus'); romLines(); }
-      else { if (dev.mode === 'rom') dev.mode = 'ok'; dev.bootAt = Date.now() + (P.resetBootMs || 600); log('RESET normal'); bootLines(); }
+  const mkDev = (o, device) => ({ fw: o.fw, elf: o.elf, mode: o.mode || 'ok', rom: false, bootAt: 0, booted: false,
+                                   sig: { dtr: false, rts: false }, held: false, push: null, device });
+  const dev = mkDev(P, P.replies.info.device);
+  const dev2 = P.second ? mkDev(P.second, P.second.device) : null;
+  const bootLines = d => d.push && d.push('ESP-ROM:esp32s3-20210327\nrst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)\n# MicArray ' + d.fw + ' (' + d.elf + ') startet …\n');
+  const romLines = d => d.push && d.push('ESP-ROM:esp32s3-20210327\nrst:0x1 (POWERON),boot:0x0 (DOWNLOAD(USB/UART0))\nwaiting for download\n');
+  function signals(d, dtr, rts) {                      // Auto-Reset-Schaltung bzw. USB-Buchse des ESP
+    d.sig = { dtr, rts };
+    if (rts && !dtr) { d.held = true; return; }
+    if (d.held) {
+      d.held = false;
+      if (dtr) { d.mode = 'rom'; log('RESET Flash-Modus'); romLines(d); }
+      else { if (d.mode === 'rom') d.mode = 'ok'; d.bootAt = Date.now() + (P.resetBootMs || 600); log('RESET normal'); bootLines(d); }
     }
   }
-  function opened(push) {
-    pushNow = push;
-    if (dev.mode === 'rom') setTimeout(romLines, 50);
-    else if (P.lateMs && !dev.booted) { dev.booted = true; dev.bootAt = Date.now() + P.lateMs; setTimeout(bootLines, 50); }
+  function opened(d, push) {
+    d.push = push;
+    if (d.mode === 'rom') setTimeout(() => romLines(d), 50);
+    else if (P.lateMs && d === dev && !d.booted) { d.booted = true; d.bootAt = Date.now() + P.lateMs; setTimeout(() => bootLines(d), 50); }
   }
   const ROM = { usbVendorId: 0x303A, usbProductId: 0x1001 };
   // was die Firmware auf eine Zeile antwortet; push(text) schickt zurück
-  function firmware(name, line, push) {
+  function firmware(d, name, line, push) {
     log('> ' + name + ' ' + line);
-    if (dev.rom || dev.mode === 'silent' || dev.mode === 'rom') return;
-    if (Date.now() < dev.bootAt) return;               // startet noch
+    if (d.rom || d.mode === 'silent' || d.mode === 'rom') return;
+    if (Date.now() < d.bootAt) return;                 // startet noch
     if (line === 'BOOTLOADER') { window.__toRom(); return; }
     const tag = line.startsWith('@') ? line.slice(1).split(' ')[0] : null;
     const r = tag && P.replies[tag];
-    if (tag === 'info') setTimeout(() => push('@info ' + JSON.stringify({ ...P.replies.info, fw: dev.fw, elf: dev.elf }) + '\n'), 30);
+    if (tag === 'info') setTimeout(() => push('@info ' + JSON.stringify({ ...P.replies.info, device: d.device, fw: d.fw, elf: d.elf }) + '\n'), 30);
+    else if (tag === 'status') setTimeout(() => push('@status ' + JSON.stringify({ ...r, device: d.device, fw: d.fw }) + '\n'), 30);
     else if (r) setTimeout(() => push('@' + tag + ' ' + JSON.stringify(r) + '\n'), 30);
   }
   window.__picks = 0;
   const ev = new EventTarget();
 
   // ---------- Web Serial (Computer) ----------
-  function makePort(ids, name) {
+  function makePort(ids, name, d) {
     let push = null;
     const port = {
       name, readable: null, writable: null, opened: false,
@@ -53,20 +56,20 @@
         if (!window.__present.includes(port)) throw Object.assign(new Error('device lost'), { name: 'NetworkError' });
         port.opened = true; log('open ' + name);
         port.readable = new ReadableStream({ start(c) { push = t => { try { c.enqueue(enc.encode(t)); } catch (e) { } }; port._close = () => { try { c.close(); } catch (e) { } }; } });
-        port.writable = new WritableStream({ write(chunk) { for (const l of dec.decode(chunk).split('\n')) if (l) firmware(name, l, t => push && push(t)); } });
-        opened(t => push && push(t));
+        port.writable = new WritableStream({ write(chunk) { for (const l of dec.decode(chunk).split('\n')) if (l) firmware(d, name, l, t => push && push(t)); } });
+        opened(d, t => push && push(t));
       },
       async close() { if (!port.opened) throw Object.assign(new Error('not open'), { name: 'InvalidStateError' }); port.opened = false; port._close && port._close(); port.readable = null; port.writable = null; log('close ' + name); },
       async setSignals(s) {
         log('signals ' + JSON.stringify(s));
-        signals(s.dataTerminalReady ?? dev.sig.dtr, s.requestToSend ?? dev.sig.rts);
+        signals(d, s.dataTerminalReady ?? d.sig.dtr, s.requestToSend ?? d.sig.rts);
       },
     };
     return port;
   }
 
   // ---------- WebUSB (Android): CDC-ACM-Gerät mit Steuer- und Datenschnittstelle ----------
-  function makeUsb(ids, name) {
+  function makeUsb(ids, name, dv) {
     let queue = [], waiter = null;
     const pushData = t => { queue.push(enc.encode(t)); if (waiter) { const w = waiter; waiter = null; w(); } };
     const cdc = { interfaces: [
@@ -80,13 +83,13 @@
         if (P.hangOpen) { log('usb open hängt'); return new Promise(() => { }); }       // z. B. Android wartet auf Freigabe
         if (d._opening) throw new DOMException('An operation that changes the device state is in progress.', 'InvalidStateError');
         d._opening = true; await new Promise(r => setTimeout(r, 80)); d._opening = false;  // dauert etwas
-        d.opened = true; log('usb open ' + name); opened(pushData);
+        d.opened = true; log('usb open ' + name); opened(dv, pushData);
       },
       async close() { d.opened = false; d.claimed.clear(); queue = []; if (waiter) { const w = waiter; waiter = null; w(new DOMException('closed', 'AbortError')); } log('usb close ' + name); },
       async selectConfiguration() { d.configuration = cdc; },
       async claimInterface(n) { if (!d.opened) throw new DOMException('not open', 'InvalidStateError'); if (d.claimed.has(n)) throw new DOMException('claimed', 'InvalidStateError'); d.claimed.add(n); },
       async releaseInterface(n) { d.claimed.delete(n); },
-      async controlTransferOut(setup) { if (!d.opened) throw new DOMException('not open', 'InvalidStateError'); if (setup.request === 0x22) { log('usb signals ' + setup.value); signals(!!(setup.value & 1), !!(setup.value & 2)); } return { status: 'ok' }; },
+      async controlTransferOut(setup) { if (!d.opened) throw new DOMException('not open', 'InvalidStateError'); if (setup.request === 0x22) { log('usb signals ' + setup.value); signals(dv, !!(setup.value & 1), !!(setup.value & 2)); } return { status: 'ok' }; },
       async transferIn() {
         for (;;) {
           if (!d.opened) throw new DOMException('closed', 'AbortError');
@@ -97,7 +100,7 @@
       },
       async transferOut(ep, data) {
         if (!d.opened || !d.claimed.has(1)) throw new DOMException('not claimed', 'InvalidStateError');
-        for (const l of dec.decode(data).split('\n')) if (l) firmware(name, l, pushData);
+        for (const l of dec.decode(data).split('\n')) if (l) firmware(dv, name, l, pushData);
         return { status: 'ok', bytesWritten: data.byteLength };
       },
     };
@@ -106,11 +109,12 @@
 
   const usb = P.transport === 'usb';
   const make = usb ? makeUsb : makePort;
-  const main = make(P.ids, 'main');
-  const rom = make(ROM, 'rom');
-  window.__present = P.plugLater ? [] : [main];
+  const main = make(P.ids, 'main', dev);
+  const rom = make(ROM, 'rom', dev);
+  const second = dev2 ? make(P.second.ids, 'second', dev2) : null;
+  window.__present = (P.plugLater ? [] : [main]).concat(second ? [second] : []);
   window.__plug = () => { window.__present = [main]; ev.dispatchEvent(Object.assign(new Event('connect'), { device: main, port: main })); };
-  window.__granted = P.granted ? [main] : [];
+  window.__granted = (P.granted ? [main] : []).concat(second && P.second.granted ? [second] : []);
   window.__toRom = () => {                           // TinyUSB-Firmware -> Flash-Modus: neues USB-Gerät
     log('-> Flash-Modus');
     window.__present = [rom]; dev.rom = true;

@@ -14,6 +14,12 @@ header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px 
 .top{display:flex;align-items:center;gap:10px;max-width:760px;margin:auto}
 .top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .top small{color:var(--mut);font-weight:400}
+.devbtn{border:1px solid var(--line);background:none;color:var(--ink);border-radius:8px;padding:3px 8px;font-size:13px;cursor:pointer;white-space:nowrap}
+.devmenu{position:absolute;left:12px;right:12px;top:calc(100% - 4px);max-width:440px;margin:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.25);padding:6px;z-index:10}
+.devmenu button{display:block;width:100%;text-align:left;border:0;background:none;color:var(--ink);padding:9px 10px;border-radius:8px;font-size:14px;cursor:pointer}
+.devmenu button:hover{background:var(--line)}
+.devmenu button.cur{font-weight:600}
+.devmenu small{display:block;color:var(--mut);font-size:12px;font-weight:400}
 .leds{display:flex;gap:6px}
 .led{display:flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--mut);letter-spacing:.03em}
 .led i{width:10px;height:10px;border-radius:50%;background:var(--line);display:inline-block}
@@ -103,6 +109,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
 <header>
   <div class="top">
     <h1 id="title">MicArray <small id="dev"></small></h1>
+    <button class="devbtn hide" id="devBtn" title="Gerät wechseln, hinzufügen oder trennen">Geräte ▾</button>
     <div class="leds">
       <span class="led b" id="lOn" title="blau = WLAN: an = verbunden, blinkt = Einrichtungs-WLAN offen"><i></i>ON</span>
       <span class="led r" id="lRec"><i></i>REC</span>
@@ -116,6 +123,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
     <button data-t="system">System</button>
     <button data-t="diag">Diagnose</button>
   </nav>
+  <div class="devmenu hide" id="devMenu"></div>
 </header>
 
 <main>
@@ -453,6 +461,53 @@ function usbKind(info) {
   if (chips[v]) return { kind: 'com', id, label: `COM-Buchse (USB-Seriell-Wandler ${chips[v]})` };
   return { kind: '?', id, label: 'unbekanntes USB-Gerät' };
 }
+// ---------------- Mehrere Geräte: Namen merken, wechseln ----------------
+// Jeder freigegebene Port bekommt den Namen, den die Firmware bei @info meldet – je Port (bis die Seite neu lädt)
+// und je USB-Kennung im Browser (Web Serial verrät keine Seriennummer: gleiche Kennung zweimal = ohne Namen).
+const DEVS = { names: new Map(), store: {}, manualOff: false };
+try { DEVS.store = JSON.parse(localStorage.getItem('micarray.devs') || '{}'); } catch (e) { }
+function portKey(p) {
+  const i = p.getInfo ? p.getInfo() : {}, d = p.device;
+  return [i.usbVendorId, i.usbProductId, (d && d.serialNumber) || ''].join(':');
+}
+function rememberDevice(p) {
+  if (!p || !INFO || !INFO.device) return;
+  const v = { device: INFO.device, name: INFO.name || '' };
+  DEVS.names.set(p, v); DEVS.store[portKey(p)] = v;
+  try { localStorage.setItem('micarray.devs', JSON.stringify(DEVS.store)); localStorage.setItem('micarray.last', portKey(p)); } catch (e) { }
+}
+function deviceLabel(p, ports) {
+  const unique = ports.filter(q => portKey(q) === portKey(p)).length === 1;
+  const k = DEVS.names.get(p) || (unique ? DEVS.store[portKey(p)] : null);
+  return { title: k ? (k.name ? `${k.name} · ${k.device}` : k.device) : 'Gerät', sub: usbKind(p.getInfo ? p.getInfo() : {}).label };
+}
+async function devMenu(show) {
+  const m = $('#devMenu');
+  if (!show) { m.classList.add('hide'); return; }
+  const ports = await LINK.granted();
+  m._ports = ports;
+  m.innerHTML = ports.map((p, i) => {
+    const l = deviceLabel(p, ports), cur = p === SER.port;
+    return `<button data-dev="${i}" class="${cur ? 'cur' : ''}">${cur ? '✓ ' : ''}${esc(l.title)}<small>${esc(l.sub)}${cur ? ' · verbunden' : ''}</small></button>`;
+  }).join('') + (ports.length ? '' : '<div class="mut" style="padding:9px 10px">Noch kein Gerät freigegeben.</div>') +
+    '<button data-dev="add">+ Gerät hinzufügen …<small>öffnet die Geräteauswahl des Browsers</small></button>' +
+    (SER.port ? '<button data-dev="off">Trennen<small>verbindet sich dann nicht mehr von selbst</small></button>' : '');
+  m.classList.remove('hide');
+}
+async function devPick(which) {
+  const m = $('#devMenu'), ports = m._ports || [];
+  devMenu(false);
+  if (FLASH.busy) { toast('Erst die Installation abschließen', true); return; }
+  if (which === 'off') { DEVS.manualOff = true; await SER.close(); return; }
+  let p;
+  if (which === 'add') { try { p = await LINK.request(); } catch (e) { return; } }
+  else p = ports[+which];
+  if (!p || p === SER.port) return;
+  DEVS.manualOff = false;
+  if (SER.port) await SER.close('switch');
+  started = false;
+  await SER.open(p, 'manual');
+}
 function con(t, cls) {
   const p = $('#con'), d = document.createElement('div'); d.textContent = t; if (cls) d.className = cls;
   p.appendChild(d); while (p.childNodes.length > 500) p.removeChild(p.firstChild);
@@ -470,6 +525,7 @@ const SER = {
     if (!HAS_LINK) { toast(noLinkText(), true); return; }
     if (this.port || this.connecting) return;
     if (FLASH.busy) { toast('Die Seite verbindet sich nach dem Installieren gerade selbst wieder …'); return; }
+    DEVS.manualOff = false;
     this.connecting = true;
     try {
       let p;
@@ -504,7 +560,7 @@ const SER = {
     $('#serialCard').classList.add('hide'); $('#conCard').classList.remove('hide'); $('main').classList.remove('wait');
     connRender();
     await this.write('STREAM OFF\n').catch(() => { });
-    try { INFO = await this.req('info', '', 2500); trace(`Firmware ${INFO.fw} antwortet ✓`); label(); if (loud) toast('Verbunden'); start(); fwRender(); return true; }
+    try { INFO = await this.req('info', '', 2500); rememberDevice(p); trace(`Firmware ${INFO.fw} antwortet ✓`); label(); if (loud) toast('Verbunden'); start(); fwRender(); return true; }
     catch (e) {
       if (how !== 'quiet') { trace('Keine Antwort der Firmware – frage weiter nach …', true); connProblem(); }
       fwRender(); this.probe(p); return false;
@@ -521,7 +577,7 @@ const SER = {
         if (this.port !== p || started) break;
         try {
           INFO = await this.req('info', '', 1800);
-          trace(`Firmware ${INFO.fw} antwortet ✓`); label(); connOk(); start(); fwRender(); break;
+          rememberDevice(p); trace(`Firmware ${INFO.fw} antwortet ✓`); label(); connOk(); start(); fwRender(); break;
         } catch (e) { }
       }
     } finally { this.probing = false; }
@@ -545,7 +601,7 @@ const SER = {
   async write(t) { await this.writer.write(new TextEncoder().encode(t)); },
   async close(quiet) {     // quiet: zum Installieren abgeben
     const p = this.port; if (!p) return;
-    this.quiet = !!quiet; this.port = null;
+    this.quiet = quiet || false; this.port = null;
     try { this.reader && await this.reader.cancel(); } catch (e) { }
     try { this.writer && this.writer.releaseLock(); } catch (e) { }
     for (let i = 0; i < 20; i++) {          // warten, bis der Lesevorgang den Port freigegeben hat
@@ -566,7 +622,7 @@ const SER = {
       try { r.releaseLock(); } catch (e) { }
       if (this.port === p) { this.port = null; p.close().catch(() => { }); }
       started = false;
-      if (this.quiet) con('— Port an den Installer übergeben', 'sys');
+      if (this.quiet) con(this.quiet === 'switch' ? '— Gerät gewechselt' : '— Port an den Installer übergeben', 'sys');
       else {
         con('— Verbindung getrennt', 'sys');
         $('#serialCard').classList.remove('hide'); $('main').classList.add('wait'); $('#connBanner').classList.add('hide');
@@ -965,6 +1021,9 @@ $('#form').addEventListener('keydown', e => {           // Enter in WLAN-/Passwo
 $('#wifiBtn').onclick = applyWifi; $('#adminBtn').onclick = applyAdmin;
 $('#scanBtn').onclick = scan; $('#fwBtn').onclick = upload;
 $('#serBtn').onclick = () => SER.connect();
+$('#devBtn').onclick = e => { e.stopPropagation(); devMenu($('#devMenu').classList.contains('hide')); };
+$('#devMenu').onclick = e => { const b = e.target.closest('[data-dev]'); if (b) devPick(b.dataset.dev); };
+document.addEventListener('click', e => { if (!e.target.closest('#devMenu,#devBtn')) devMenu(false); });
 $('#ledTestBtn').onclick = () => cmd('ledtest');
 $('#fullBtn').onclick = () => pollDiag(true);
 function conSend() {
@@ -1112,12 +1171,14 @@ async function wake(on) {
 // Neustart des Geräts und wenn man zur Seite zurückkehrt. Mehrere bekannte Geräte: die USB-Buchse des ESP zuerst.
 let autoBusy = false;
 async function autoConnect() {
-  if (MODE !== 'serial' || SER.port || SER.connecting || FLASH.busy || autoBusy || !HAS_LINK) return;
+  if (MODE !== 'serial' || SER.port || SER.connecting || FLASH.busy || autoBusy || !HAS_LINK || DEVS.manualOff) return;
   autoBusy = true; SER.connecting = true;
   try {
     const rank = { esp: 0, tiny: 1, com: 2 };
+    let last = ''; try { last = localStorage.getItem('micarray.last') || ''; } catch (e) { }
     const ports = (await LINK.granted()).filter(p => !p.readable)
-      .sort((a, b) => (rank[usbKind(a.getInfo()).kind] ?? 3) - (rank[usbKind(b.getInfo()).kind] ?? 3));
+      .sort((a, b) => ((portKey(b) === last) - (portKey(a) === last)) ||
+                      (rank[usbKind(a.getInfo()).kind] ?? 3) - (rank[usbKind(b.getInfo()).kind] ?? 3));
     if (ports.length && !SER.port && !FLASH.busy) await SER.open(ports[0], 'auto');
   } catch (e) { } finally { autoBusy = false; SER.connecting = false; }
 }
@@ -1157,6 +1218,7 @@ if (MODE === 'serial') {
   $('#otaCard').classList.add('hide');
   if (!HAS_LINK) { $('#serHint').textContent = noLinkText(); $('#serBtn').disabled = true; }
   else {
+    $('#devBtn').classList.remove('hide');
     LINK.on('connect', () => setTimeout(autoConnect, 400));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
