@@ -72,7 +72,7 @@ async def scenario(b, name, fake, steps, expect, ua=None, mobile=False, real=Fal
         safe: document.querySelector('#safeBanner').classList.contains('hide') ? '' : document.querySelector('#safeBanner').innerText,
         mods: document.querySelector('#mods') ? document.querySelector('#mods').innerText : '',
         connected: document.querySelector('#serialCard').classList.contains('hide'),
-        serHint: document.querySelector('#serHint').innerText, serDisabled: document.querySelector('#serBtn').disabled,
+        serHint: document.querySelector('#serHint').innerText, serLog: document.querySelector('#serLog').innerText, serDisabled: document.querySelector('#serBtn').disabled,
         con: document.querySelector('#con').innerText, cardInSystem: !!window.__cardInSystem, cardTop: !!window.__cardTop,
         wideX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         guardBtn: !document.querySelector('#guardBtn').classList.contains('hide') })""")
@@ -144,6 +144,14 @@ async def main():
         await scenario(b, "handy_tinyusb_zu_23", {"transport": "usb", "ids": TINY, "fw": "2.2.1", "elf": "", "newFw": "2.3", "newElf": "d27002980", "afterIds": True},
             conn_install, lambda r: [(r["picks"] == 2, f"Geräte-Auswahl {r['picks']}x – erwartet Verbinden + einmal Flash-Port"),
                                     ("EWT flasht rom" in r["log"], "Installer bekam nicht den Flash-Port"), ("✓" in r["check"], "nicht geprüft")], **A)
+        await scenario(b, "handy_auswahl_dann_sichtbar", {"transport": "usb", "ids": ESP, "fw": "2.3", "elf": "d27002980", "visDuringPick": True},
+            [("click", "#serBtn"), ("wait", 1500)],
+            lambda r: [(r["connected"], "nach der Auswahl nicht verbunden"), (r["picks"] == 1, f"Auswahl {r['picks']}x"),
+                       ("state is in progress" not in r["serLog"], "doppeltes Öffnen")], **A)
+        await scenario(b, "handy_oeffnen_haengt", {"transport": "usb", "ids": ESP, "fw": "2.3", "elf": "d27002980", "hangOpen": True},
+            [("click", "#serBtn"), ("wait", 1500)],
+            lambda r: [(not r["connected"], "verbunden trotz hängendem Öffnen"), ("„Gerät öffnen“ antwortet nicht" in r["serLog"], "kein Hinweis auf den hängenden Schritt: " + r["serLog"]),
+                       ("erlauben" in r["serLog"], "kein Tipp zur Android-Freigabe")], init="window.__USB_MS = { open: 600, step: 400 };", **A)
         await scenario(b, "iphone_ohne_usb", {}, [], lambda r: [("iPhone" in r["serHint"], "kein Hinweis fürs iPhone"), (r["serDisabled"], "Knopf nicht gesperrt")],
             ua=IPHONE_UA, mobile=True, init="delete Navigator.prototype.serial; delete Navigator.prototype.usb;")
         # ---------- gegen das echte ESP Web Tools: bekommt der Installer unser Gerät? ----------

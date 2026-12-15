@@ -28,6 +28,8 @@ nav button.act{background:var(--bg);color:var(--ink)}
 main{max-width:760px;margin:auto;padding:14px 12px 90px}
 main.wait section{display:none!important}
 #flashCard.compact ol{display:none}
+#serLog{margin-top:10px;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;color:var(--mut);white-space:pre-wrap;word-break:break-word}
+#serLog .bad{color:var(--red)}
 nav.off{opacity:.45;pointer-events:none}
 nav{scrollbar-width:none}nav::-webkit-scrollbar{display:none}
 @media (max-width:420px){nav button{padding:8px 4px;font-size:13px}}
@@ -119,6 +121,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
     <h2>Verbindung über USB</h2>
     <p class="mut" style="margin-top:0" id="serHint">Gerät an der oberen USB-C-Buchse (DATEN) anstecken – am nackten Board die Buchse neben 5Vin/GND oder die COM-Buchse. Am Handy mit einem USB-C-Kabel (OTG). Schläft es, kurz doppeltippen. Ein schon einmal verbundenes Gerät verbindet sich von selbst. Geht in Chrome, Edge und Brave – am Computer und auf Android, ohne Treiber.</p>
     <div class="btns"><button class="b pri" id="serBtn">Mit Gerät verbinden</button></div>
+    <div id="serLog" class="hide"></div>
   </div>
 
   <div id="fwTop"><div class="card hide" id="flashCard">
@@ -313,32 +316,62 @@ const HAS_LINK = USE_USB || 'serial' in navigator;
 const USB_FILTERS = [{ classCode: 2 }, { vendorId: 0x303A }];
 const usbHasClass = (d, c) => d.deviceClass === c ||
   d.configurations.some(k => k.interfaces.some(i => i.alternates.some(a => a.interfaceClass === c)));
+// Jeder USB-Schritt mit Zeitlimit: hängt einer (z. B. wartet Android auf eine Freigabe), steht in der Meldung, welcher.
+const USB_MS = Object.assign({ open: 15000, step: 4000 }, window.__USB_MS || {});   // (Test kann kürzen)
+function usbStep(name, promise, ms) {
+  trace(name + ' …');
+  let t;
+  return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(Object.assign(new Error(`„${name}“ antwortet nicht`), { name: 'TimeoutError' })), ms || USB_MS.step); })])
+    .finally(() => clearTimeout(t));
+}
+// Verbindungsprotokoll: im Verbinden-Kasten (solange nicht verbunden) und in der Konsole
+function trace(t, bad) {
+  const l = $('#serLog'); if (!l) return;
+  const d = document.createElement('div'); d.textContent = t; if (bad) d.className = 'bad';
+  l.appendChild(d); while (l.childNodes.length > 30) l.removeChild(l.firstChild);
+  l.classList.remove('hide');
+  if (typeof con === 'function') con('· ' + t, bad ? 'err' : 'sys');
+}
 class UsbPort {
   constructor(dev) { this.device = dev; this._r = null; this._w = null; this._ep = null; this._ctl = 0; this._open = false; }
   static of(dev) { UsbPort._m = UsbPort._m || new WeakMap(); let p = UsbPort._m.get(dev); if (!p) UsbPort._m.set(dev, p = new UsbPort(dev)); return p; }
   getInfo() { return { usbVendorId: this.device.vendorId, usbProductId: this.device.productId }; }
   get readable() { return this._open ? this._r : null; }
   get writable() { return this._open ? this._w : null; }
-  async _ctrl(request, value, data) {
-    const r = await this.device.controlTransferOut({ requestType: 'class', recipient: 'interface', request, value, index: this._ctl }, data);
-    if (r.status !== 'ok') throw new Error('USB-Steuerbefehl abgelehnt');
+  async _ctrl(name, request, value, data) {
+    const r = await usbStep(name, this.device.controlTransferOut({ requestType: 'class', recipient: 'interface', request, value, index: this._ctl }, data));
+    if (r.status !== 'ok') throw new Error(`„${name}“ abgelehnt (${r.status})`);
   }
-  async open({ baudRate }) {
+  async open(opts) {
     if (this._open) throw Object.assign(new Error('Port ist schon offen'), { name: 'InvalidStateError' });
+    if (this._opening) return this._opening;                                // läuft schon (z. B. automatisch) – mitwarten
+    this._opening = this._doOpen(opts).finally(() => { this._opening = null; });
+    return this._opening;
+  }
+  async _doOpen({ baudRate }) {
     const d = this.device;
-    if (!d.opened) await d.open();
-    if (!d.configuration) await d.selectConfiguration(1);
-    const find = c => d.configuration.interfaces.find(i => i.alternates[0].interfaceClass === c);
-    const ctl = find(2), data = find(10) || ctl;
-    if (!ctl) { await d.close().catch(() => { }); throw new Error('Kein serielles USB-Gerät (CDC)'); }
-    this._ctl = ctl.interfaceNumber;
-    await d.claimInterface(ctl.interfaceNumber);
-    if (data !== ctl) await d.claimInterface(data.interfaceNumber);
-    const eps = data.alternates[0].endpoints.filter(e => e.type === 'bulk');
-    this._ep = { in: eps.find(e => e.direction === 'in'), out: eps.find(e => e.direction === 'out') };
-    const lc = new Uint8Array(7); new DataView(lc.buffer).setUint32(0, baudRate, true); lc[6] = 8;   // 8N1
-    await this._ctrl(0x20, 0, lc);                                          // SET_LINE_CODING
-    await this._ctrl(0x22, 0);                                              // DTR/RTS aus (wie ein frisch geöffneter Port)
+    trace(`USB-Gerät: ${d.productName || '?'} (${d.vendorId.toString(16).padStart(4, '0')}:${d.productId.toString(16).padStart(4, '0')})`);
+    try {
+      if (!d.opened) await usbStep('Gerät öffnen', d.open(), USB_MS.open);
+      if (!d.configuration) await usbStep('Konfiguration wählen', d.selectConfiguration(1));
+      const ifs = d.configuration.interfaces;
+      trace('Schnittstellen: ' + ifs.map(i => `${i.interfaceNumber}=${i.alternates[0].interfaceClass}${i.claimed ? '*' : ''}`).join(' '));
+      const find = c => ifs.find(i => i.alternates[0].interfaceClass === c);
+      const ctl = find(2), data = find(10) || ctl;
+      if (!ctl) throw new Error('kein serielles USB-Gerät (CDC)');
+      this._ctl = ctl.interfaceNumber;
+      if (!ctl.claimed) await usbStep(`Schnittstelle ${ctl.interfaceNumber} belegen`, d.claimInterface(ctl.interfaceNumber));
+      if (data !== ctl && !data.claimed) await usbStep(`Schnittstelle ${data.interfaceNumber} belegen`, d.claimInterface(data.interfaceNumber));
+      const eps = data.alternates[0].endpoints.filter(e => e.type === 'bulk');
+      this._ep = { in: eps.find(e => e.direction === 'in'), out: eps.find(e => e.direction === 'out') };
+      if (!this._ep.in || !this._ep.out) throw new Error('keine Datenendpunkte');
+      const lc = new Uint8Array(7); new DataView(lc.buffer).setUint32(0, baudRate, true); lc[6] = 8;   // 8N1
+      await this._ctrl('Baudrate setzen', 0x20, 0, lc);                    // SET_LINE_CODING
+      await this._ctrl('Steuerleitungen setzen', 0x22, 0);                // DTR/RTS aus (wie ein frisch geöffneter Port)
+    } catch (e) {
+      try { await d.close(); } catch (x) { }
+      throw e;
+    }
     const self = this, n = Math.max(64, this._ep.in.packetSize) * 16;
     this._r = new ReadableStream({
       async pull(c) {
@@ -356,12 +389,12 @@ class UsbPort {
     this._open = true;
   }
   async setSignals({ dataTerminalReady, requestToSend }) {
-    await this._ctrl(0x22, (dataTerminalReady ? 1 : 0) | (requestToSend ? 2 : 0));
+    await this._ctrl('Steuerleitungen setzen', 0x22, (dataTerminalReady ? 1 : 0) | (requestToSend ? 2 : 0));
   }
   async close() {
     if (!this._open) throw Object.assign(new Error('Port ist nicht offen'), { name: 'InvalidStateError' });
     this._open = false; this._r = this._w = null;
-    try { await this._ctrl(0x22, 0); } catch (e) { }
+    try { await this._ctrl('Steuerleitungen aus', 0x22, 0); } catch (e) { }
     try { await this.device.close(); } catch (e) { }                       // bricht auch ein wartendes transferIn ab
   }
 }
@@ -421,17 +454,31 @@ let started = false;
 const SER = {
   port: null, writer: null, reader: null, q: {}, buf: '', usb: null, rx: 0, replies: 0, lastReply: 0, fails: 0,
   quiet: false,            // Port wird gerade bewusst abgegeben (Installieren) – keine "getrennt"-Meldung
+  connecting: false,       // ein Verbindungsversuch läuft (dann verbindet sich nichts automatisch dazwischen)
   async connect() {        // Port wählen (Fenster des Browsers) und verbinden
     if (!HAS_LINK) { toast(noLinkText(), true); return; }
-    let p;
-    try { p = await LINK.request(); } catch (e) { if (e.name !== 'NotFoundError') toast('Nicht verbunden: ' + e.message, true); return; }
-    await this.open(p, 'manual');
+    if (this.port || this.connecting) return;
+    this.connecting = true;
+    try {
+      let p;
+      try { p = await LINK.request(); }
+      catch (e) { if (e.name !== 'NotFoundError') { trace('Fehler: ' + e.message, true); toast('Nicht verbunden: ' + e.message, true); } return; }
+      if (this.port) return;                       // inzwischen automatisch verbunden
+      await this.open(p, 'manual');
+    } finally { this.connecting = false; }
   },
   // einen schon freigegebenen Port öffnen; true = Firmware antwortet.
   // how: 'manual' (Knopf), 'auto' (bekanntes Gerät, still verbinden), 'quiet' (nach dem Installieren)
   async open(p, how) {
     const loud = how === 'manual' || how === true;
-    try { await p.open({ baudRate: 115200 }); } catch (e) { if (loud) toast('Nicht verbunden: ' + e.message, true); return false; }
+    if (loud) { $('#serLog').innerHTML = ''; trace('Verbinde …'); }
+    try { await p.open({ baudRate: 115200 }); }
+    catch (e) {
+      if (how !== 'quiet') openFailed(e);
+      if (loud) toast('Nicht verbunden: ' + e.message, true);
+      return false;
+    }
+    trace('Port offen – frage die Firmware …');
     this.port = p; this.quiet = false;
     // DTR setzen: Die USB-Buchse des ESP sendet erst, wenn das Terminal „bereit“ meldet.
     // DTR und RTS gleichzeitig an lösen weder an der COM-Buchse noch an der USB-Buchse einen Reset aus.
@@ -444,8 +491,8 @@ const SER = {
     $('#serialCard').classList.add('hide'); $('#conCard').classList.remove('hide'); $('main').classList.remove('wait');
     connRender();
     await this.write('STREAM OFF\n').catch(() => { });
-    try { INFO = await this.req('info', '', 2500); label(); if (loud) toast('Verbunden'); start(); fwRender(); return true; }
-    catch (e) { if (how !== 'quiet') connProblem(); fwRender(); return false; }
+    try { INFO = await this.req('info', '', 2500); trace(`Firmware ${INFO.fw} antwortet ✓`); label(); if (loud) toast('Verbunden'); start(); fwRender(); return true; }
+    catch (e) { if (how !== 'quiet') { trace('Keine Antwort der Firmware', true); connProblem(); } fwRender(); return false; }
   },
   async write(t) { await this.writer.write(new TextEncoder().encode(t)); },
   async close(quiet) {     // quiet: zum Installieren abgeben
@@ -467,7 +514,7 @@ const SER = {
         let i; while ((i = this.buf.indexOf('\n')) >= 0) { const l = this.buf.slice(0, i).replace(/\r$/, ''); this.buf = this.buf.slice(i + 1); this.line(l); }
         if (this.buf.length > 4000) { con(this.buf, ''); this.buf = ''; }      // Zeichen ohne Zeilenende (z. B. falsche Baudrate)
       }
-    } catch (e) { } finally {
+    } catch (e) { if (!this.quiet) trace('Lesen beendet: ' + e.message, true); } finally {
       try { r.releaseLock(); } catch (e) { }
       if (this.port === p) { this.port = null; p.close().catch(() => { }); }
       started = false;
@@ -503,6 +550,17 @@ const SER = {
     });
   }
 };
+// Verbinden scheiterte: Grund + was hilft, sichtbar im Verbinden-Kasten
+function openFailed(e) {
+  const m = e && e.message || String(e);
+  trace('Fehler: ' + m, true);
+  if (e && e.name === 'TimeoutError' && /öffnen/.test(m))
+    trace('Android fragt evtl. selbst nach („… Zugriff auf das USB-Gerät erlauben?“) – erlauben. Kam nichts: Kabel ab- und wieder anstecken, Seite neu laden, nochmal verbinden.', true);
+  else if (/claim|belegen|in use|busy|InvalidState/i.test(m + (e && e.name)))
+    trace('Ein anderer Tab, der Installer oder eine App benutzt das Gerät gerade – schließen, Kabel neu anstecken, nochmal verbinden.', true);
+  else if (e && e.name === 'TimeoutError')
+    trace('Das Gerät reagiert nicht auf USB-Befehle – Kabel neu anstecken; sonst die andere Buchse (COM) probieren.', true);
+}
 function connProblem() {
   const u = SER.usb || {}, nothing = SER.rx === 0;
   const why = {
@@ -918,14 +976,14 @@ async function wake(on) {
 // Neustart des Geräts und wenn man zur Seite zurückkehrt. Mehrere bekannte Geräte: die USB-Buchse des ESP zuerst.
 let autoBusy = false;
 async function autoConnect() {
-  if (MODE !== 'serial' || SER.port || FLASH.busy || autoBusy || !HAS_LINK) return;
-  autoBusy = true;
+  if (MODE !== 'serial' || SER.port || SER.connecting || FLASH.busy || autoBusy || !HAS_LINK) return;
+  autoBusy = true; SER.connecting = true;
   try {
     const rank = { esp: 0, tiny: 1, com: 2 };
     const ports = (await LINK.granted()).filter(p => !p.readable)
       .sort((a, b) => (rank[usbKind(a.getInfo()).kind] ?? 3) - (rank[usbKind(b.getInfo()).kind] ?? 3));
     if (ports.length && !SER.port && !FLASH.busy) await SER.open(ports[0], 'auto');
-  } catch (e) { } finally { autoBusy = false; }
+  } catch (e) { } finally { autoBusy = false; SER.connecting = false; }
 }
 function noLinkText() {
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

@@ -50,7 +50,13 @@
     const d = {
       name, vendorId: ids.usbVendorId, productId: ids.usbProductId, deviceClass: 0, productName: name,
       configurations: [cdc], configuration: null, opened: false, claimed: new Set(),
-      async open() { if (!window.__present.includes(d)) throw new DOMException('gone', 'NotFoundError'); d.opened = true; log('usb open ' + name); },
+      async open() {
+        if (!window.__present.includes(d)) throw new DOMException('gone', 'NotFoundError');
+        if (P.hangOpen) { log('usb open hängt'); return new Promise(() => { }); }       // z. B. Android wartet auf Freigabe
+        if (d._opening) throw new DOMException('An operation that changes the device state is in progress.', 'InvalidStateError');
+        d._opening = true; await new Promise(r => setTimeout(r, 80)); d._opening = false;  // dauert etwas
+        d.opened = true; log('usb open ' + name);
+      },
       async close() { d.opened = false; d.claimed.clear(); queue = []; if (waiter) { const w = waiter; waiter = null; w(new DOMException('closed', 'AbortError')); } log('usb close ' + name); },
       async selectConfiguration() { d.configuration = cdc; },
       async claimInterface(n) { if (!d.opened) throw new DOMException('not open', 'InvalidStateError'); if (d.claimed.has(n)) throw new DOMException('claimed', 'InvalidStateError'); d.claimed.add(n); },
@@ -97,6 +103,8 @@
   };
   const pick = (filters) => {
     window.__picks++; log('PICKER ' + JSON.stringify(filters || {}));
+    // Android: nach der Geräteauswahl wird die Seite wieder sichtbar (visibilitychange) – darf nicht doppelt verbinden
+    if (P.visDuringPick) setTimeout(() => document.dispatchEvent(new Event('visibilitychange')), 0);
     const p = window.__present[0];
     if (!window.__granted.includes(p)) window.__granted.push(p);
     return p;
