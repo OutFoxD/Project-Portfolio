@@ -8,3 +8,4 @@ void ledsCalRejected();   // Klatscher nicht brauchbar: rote LED flackert kurz
 void ledsTest();
 // Läuft der Test? Dann: welche LED (0..LED_COUNT-1, LED_COUNT = Board-LED) und Farbe (0 rot, 1 grün, 2 blau)
 bool ledsTestState(int* led, int* color);
+const char* ledsBlueMode();          // was die blaue LED gerade zeigt: aus / blinkt / an / blitzt / schwach

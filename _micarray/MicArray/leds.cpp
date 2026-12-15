@@ -18,7 +18,7 @@ static volatile uint32_t rejectUntil = 0;
 static volatile uint32_t flashUntil = 0, flashColor = 0;
 static volatile uint32_t testStart = 0;
 static const uint32_t TEST_STEP_MS = 500, TEST_STEPS = (LED_COUNT + 1) * 3;
-void ledsTest() { testStart = millis() | 1; }
+void ledsTest() { uint32_t t = millis(); testStart = t ? t : 1; }
 bool ledsTestState(int* led, int* color) {
   if (!testStart) return false;
   uint32_t step = (millis() - testStart) / TEST_STEP_MS;
@@ -27,6 +27,20 @@ bool ledsTestState(int* led, int* color) {
   return true;
 }
 void ledsCalRejected() { rejectUntil = millis() + 600; }
+
+// Blau = WLAN. Eine Stelle für LED und Diagnose.
+enum BlueMode { B_OFF, B_BLINK, B_ON, B_FLASH, B_DIM };
+static BlueMode blueMode() {
+  if (!G.active) return B_OFF;
+  if (G.apUp) return B_BLINK;               // Einrichtungs-WLAN offen
+  if (G.wifiUp) return B_ON;                // verbunden
+  if (G.wifiSearching) return B_FLASH;      // sucht das gespeicherte WLAN
+  return B_DIM;                             // ohne WLAN (aus, gesperrt): schwach = Gerät läuft
+}
+const char* ledsBlueMode() {
+  static const char* const N[] = {"aus", "blinkt", "an", "blitzt", "schwach"};
+  return N[blueMode()];
+}
 
 static void ledTask(void*) {
   uint32_t t0 = millis(), last = millis();
@@ -41,11 +55,14 @@ static void ledTask(void*) {
       float br = S.led / 255.0f;
       float fr = 0, fg = 0, fb = 0;      // Zustand je Farbe 0..1 (für die Board-LED)
       strip.clear();
-      if (G.active) {
-        fb = 1;
-        if (G.setupMode) fb = ((now / 400) % 2) ? 1.0f : 0.15f;     // Einrichtungs-WLAN offen: blinkt
-        strip.setPixelColor(LED_IDX_ACTIVE, strip.Color(0, 0, scale8(255, br * fb)));
+      switch (blueMode()) {                                // blau = WLAN
+        case B_OFF:   fb = 0; break;
+        case B_BLINK: fb = ((now / 400) % 2) ? 1.0f : 0.15f; break;
+        case B_ON:    fb = 1; break;
+        case B_FLASH: fb = (now % 2000) < 120 ? 1.0f : 0.0f; break;   // kurz alle 2 s
+        case B_DIM:   fb = 0.12f; break;
       }
+      if (fb > 0) strip.setPixelColor(LED_IDX_ACTIVE, strip.Color(0, 0, scale8(255, br * fb)));
       if (G.recording) {
         // vor der Kalibrierung: weiches Pulsieren ~1 Hz, nie ganz aus
         float ph = (now - t0) / 1000.0f * 2.0f * PI;

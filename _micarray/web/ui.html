@@ -21,7 +21,7 @@ header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px 
 .led.b.on{color:var(--blu)}.led.b.on i{background:var(--blu)}
 .led.r.on{color:var(--red)}.led.r.on i{background:var(--red)}
 .led.g.on{color:var(--grn)}.led.g.on i{background:var(--grn)}
-.led.r.pulse i{animation:p 1s infinite}@keyframes p{50%{opacity:.25}}
+.led.r.pulse i,.led.b.pulse i{animation:p 1s infinite}@keyframes p{50%{opacity:.25}}
 nav{display:flex;gap:4px;max-width:760px;margin:8px auto 0;overflow-x:auto}
 nav button{flex:1 1 auto;border:0;background:none;padding:8px 6px;font-size:14px;border-radius:8px;color:var(--mut);font:inherit;font-weight:600;cursor:pointer}
 nav button.act{background:var(--bg);color:var(--ink)}
@@ -103,7 +103,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
   <div class="top">
     <h1 id="title">MicArray <small id="dev"></small></h1>
     <div class="leds">
-      <span class="led b" id="lOn"><i></i>ON</span>
+      <span class="led b" id="lOn" title="blau = WLAN: an = verbunden, blinkt = Einrichtungs-WLAN offen"><i></i>ON</span>
       <span class="led r" id="lRec"><i></i>REC</span>
       <span class="led g" id="lCloud"><i></i>CLOUD</span>
     </div>
@@ -149,8 +149,8 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
   <div class="banner err hide" id="connBanner"></div>
 
   <div class="banner hide" id="setupBanner">
-    <b>Einrichtung:</b> Trag unter <i>Einstellungen</i> dein WLAN und die Server-Adresse ein und speichere.
-    Danach startet das Gerät neu und ist im WLAN unter <b id="hostHint"></b> erreichbar (Benutzer <b>admin</b>,
+    <b>Einrichtung:</b> Trag unter <i>Einstellungen</i> dein WLAN ein („WLAN übernehmen“) und die Server-Adresse.
+    Das Gerät verbindet sich sofort und ist dann im WLAN unter <b id="hostHint"></b> erreichbar (Benutzer <b>admin</b>,
     Passwort = Einrichtungscode, solange du kein eigenes setzt).
   </div>
 
@@ -207,6 +207,8 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
       <div class="card"><h2>Bedienung</h2>
         <label class="f">Doppeltipp <span id="tapV" class="mut"></span></label>
         <input type="range" name="tap" min="4" max="20" step="1">
+        <label class="f">Touchfläche <span id="touchV" class="mut"></span> <small>Kupferfolie unter dem Deckel an GPIO14 · kurz = Aufnahme an/aus, 3 s = Einrichtungs-WLAN, weckt aus dem Schlaf</small></label>
+        <input type="range" name="touch" min="0" max="20" step="1">
         <label class="f">Helligkeit Status-LEDs <span id="ledV" class="mut"></span></label>
         <input type="range" name="led" min="0" max="255" step="5">
         <div class="sw"><div>Eingebaute LED des ESP-Boards<small>zum Ausprobieren ohne Gehäuse</small></div><input type="checkbox" name="onboard_led"></div>
@@ -241,7 +243,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
           <span class="mut">WLAN</span> <span id="lbSsid"></span><br>
           <span class="mut">Code</span> <b id="lbCode"></b><br>
           <span class="mut">Adresse</span> 192.168.4.1<br>
-          <span class="mut" style="font-size:12px">Gerät 3 s auf den Kopf legen → Einrichtungs-WLAN</span></div>
+          <span class="mut" style="font-size:12px">3 s auf den Kopf legen oder Touch halten → Einrichtungs-WLAN</span></div>
       </div>
       <p class="mut noprint">QR-Code mit der Handy-Kamera scannen = mit dem Einrichtungs-WLAN verbinden. Ausdrucken und unter das Gerät kleben. Derselbe Inhalt passt auch auf einen NFC-Sticker (Eintrag „WLAN“).</p>
       <div class="btns noprint"><button class="b" onclick="print()">Etikett drucken</button></div>
@@ -611,14 +613,15 @@ function render() {
   const s = ST;
   $('#dev').textContent = s.device || ''; $('#title').firstChild.textContent = (s.name || 'MicArray') + ' ';
   document.title = s.name || s.device || 'MicArray';
-  $('#lOn').classList.toggle('on', true);
+  const wu = !!(s.wifi && s.wifi.up);                  // blaue LED = WLAN (wie am Gerät)
+  $('#lOn').classList.toggle('on', wu || !!s.setup); $('#lOn').classList.toggle('pulse', !!s.setup);
   $('#lRec').classList.toggle('on', !!s.rec); $('#lRec').classList.toggle('pulse', s.rec && !(s.cal && s.cal.ok));
   $('#lCloud').classList.toggle('on', !!s.cloud);
   const rb = $('#recBtn'); rb.textContent = s.rec ? 'Aufnahme beenden' : 'Aufnahme starten'; rb.className = 'b big ' + (s.rec ? 'rec' : 'pri');
   $('#calHint').classList.toggle('hide', !(s.rec && s.cal && !s.cal.ok));
   const l = s.level ?? -120; $('#lvl').textContent = s.rec ? l.toFixed(0) + ' dBFS' : '–';
   $('#lvlBar').style.width = (s.rec ? Math.max(0, Math.min(100, (l + 90) / 90 * 100)) : 0) + '%';
-  $('#setupBanner').classList.toggle('hide', !s.setup); $('#hostHint').textContent = 'http://' + (s.wifi ? s.wifi.host : '');
+  $('#setupBanner').classList.toggle('hide', !(s.setup && !(s.wifi && s.wifi.ssid))); $('#hostHint').textContent = 'http://' + (s.wifi ? s.wifi.host : '');
   $('#sDev').innerHTML = rows([
     ['Akku', s.batt_mv ? `${pct(s.batt_mv)} % <span class="mut">(${(s.batt_mv / 1000).toFixed(2)} V)</span>${s.chg ? ' · lädt' : ''}` : (s.usb ? 'kein Akku – Strom über USB' : '–')],
     ['Aufnahme', s.rec ? `läuft <span class="mut">${esc((s.file || '').replace('/rec/', ''))}</span>` : 'aus'],
@@ -642,7 +645,7 @@ function render() {
   const fitted = !s.sd || s.sd.fitted !== false;
   $('#form').sd.closest('.sw').classList.toggle('hide', !fitted);
   $('nav button[data-t=files]').classList.toggle('hide', !fitted);
-  $('#apText').textContent = `WLAN „${s.ap || ''}“, Code ${INFO.setup_code || '…'}. Öffnet sich auch, wenn das Gerät 3 s auf dem Kopf liegt. Schließt sich nach 15 min ohne Zugriff.`;
+  $('#apText').textContent = `WLAN „${s.ap || ''}“, Code ${INFO.setup_code || '…'}. Öffnet sich von selbst 5 min nach dem Einschalten und wenn das gespeicherte WLAN 1 min nicht erreichbar ist – außerdem hier, wenn das Gerät 3 s auf dem Kopf liegt oder Touchfläche bzw. BOOT-Taste 3 s gehalten werden. Von Hand geöffnet schließt es nach 15 min ohne Zugriff, sonst sobald 2 min niemand drin war.`;
 }
 
 async function poll() {
@@ -698,6 +701,7 @@ function ranges() {
   const f = $('#form'), i = +f.idle_min.value;
   $('#idleV').textContent = i ? i + ' min' : 'nie';
   $('#tapV').textContent = +f.tap.value <= 6 ? '(leicht)' : +f.tap.value >= 14 ? '(kräftig)' : '(mittel)';
+  if (f.touch) $('#touchV').textContent = +f.touch.value ? `(Schwelle ${f.touch.value} %${+f.touch.value <= 2 ? ', empfindlich' : +f.touch.value >= 8 ? ', unempfindlich' : ''})` : '(aus)';
   $('#ledV').textContent = Math.round(f.led.value / 2.55) + ' %';
   $('#obV').textContent = Math.round(f.onboard_bright.value / 2.55) + ' %';
 }
@@ -824,7 +828,8 @@ function renderDiag(d) {
   const mut = t => t ? ` <span class="mut">${t}</span>` : '';
   const im = d.imu, pw = d.power;
   const busTxt = (n, b) => `I2S${n} ${b.ok ? 'läuft' : '<b style="color:var(--red)">kein Takt</b>'}`;
-  const am = mod('audio'), lm = mod('imu'), bm = mod('batt');
+  const am = mod('audio'), lm = mod('imu'), bm = mod('batt'), sn = d.sensors;   // sensors: ab Firmware 2.4
+  const BLUE = { an: 'WLAN verbunden', blinkt: 'Einrichtungs-WLAN offen', blitzt: 'sucht das WLAN', schwach: 'ohne WLAN' };
   let imuTxt;
   if (im.found) imuTxt = `x ${im.acc[0].toFixed(2)} · y ${im.acc[1].toFixed(2)} · z ${im.acc[2].toFixed(2)} g${im.upside_down ? ' · liegt auf dem Kopf' : ''}`;
   else imuTxt = esc(lm.note || (im.bus ? `keine Antwort an 0x68 (ID ${im.id})` : ''));
@@ -832,7 +837,11 @@ function renderDiag(d) {
   $('#parts').innerHTML = rows([
     ['Mikrofone', chip(am.state) + mut(esc(am.note) + (a.running ? ` · ${busTxt(0, a.bus[0])} · ${busTxt(1, a.bus[1])}` : ''))],
     ['BMI160', chip(lm.state) + mut(imuTxt)],
-    ['LEDs', chip(mod('leds').state) + mut(esc(mod('leds').note))],
+    sn && ['Touchfläche', chip(mod('touch').state) + mut(esc(mod('touch').note) + (sn.touch.running && sn.touch.on ?
+      ` · ${sn.touch.pressed ? '<b>berührt</b>' : 'frei'} · ${sn.touch.delta_pct > 0 ? '+' : ''}${sn.touch.delta_pct.toFixed(1)} % (Schwelle ${sn.touch.thr_pct} %)` : ''))],
+    sn && ['BOOT-Taste', chip(mod('boot').state) + mut(esc(mod('boot').note) + (sn.boot.pressed ? ' · <b>gedrückt</b>' : ''))],
+    sn && ['Chip-Temperatur', chip(mod('temp').state) + mut(esc(mod('temp').note))],
+    ['LEDs', chip(mod('leds').state) + mut(esc(mod('leds').note) + (d.led_blue && BLUE[d.led_blue] ? ` · blau ${esc(d.led_blue)}: ${BLUE[d.led_blue]}` : ''))],
     ['Bluetooth', chip(mod('ble').state) + mut(esc(mod('ble').note))],
     ['WLAN', chip(mod('wifi').state) + mut(esc(mod('wifi').note || d.sys.wifi) + (d.sys.rssi ? ` · ${d.sys.rssi} dBm` : ''))],
     ['Akku', bm.state === 'ok' ? chip('ok') + mut(`${(pw.batt_mv / 1000).toFixed(2)} V`) : chip(bm.state) + mut(esc(bm.note) + ` · GPIO1 ${pw.adc_pin_mv} mV`)],

@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 
-enum class WakeReason : uint8_t { PowerOn, DoubleTap, UsbPlugged, TimerCheck, Other };
+enum class WakeReason : uint8_t { PowerOn, DoubleTap, UsbPlugged, TimerCheck, Other, Touch };
 
 WakeReason powerWakeReason();   // warum sind wir aufgewacht?
 void powerBegin();
@@ -15,7 +15,9 @@ bool powerVbus();        // Ladegerät an der Ladebuchse (TP4056)
 bool powerUsbHost();     // Rechner an der USB-Buchse des ESP angemeldet (und nicht im Ruhezustand)
 // Strom von außen da? (dann kein Abschalten wegen leerem Akku)
 inline bool powerExternal() { return powerVbus() || powerUsbHost(); }
-// In den Tiefschlaf. Weckt beim Einstecken des Ladegeräts und – wenn tapWake (BMI160 läuft) – bei Doppeltipp.
-[[noreturn]] void powerDeepSleep(bool tapWake);
+// In den Tiefschlaf. Weckt beim Einstecken des Ladegeräts, bei Doppeltipp (tapWake: BMI160 läuft) und
+// bei Berührung der Touchfläche (touchWake: sie wurde schon einmal berührt, siehe sensors.h).
+[[noreturn]] void powerDeepSleep(bool tapWake, bool touchWake);
+bool powerSleptWithTap();   // nach dem Aufwachen: war der Doppeltipp beim Einschlafen scharf?
 // Schneller Weg, wenn wir nur zum Prüfen aufgewacht sind (USB noch dran?)
 [[noreturn]] void powerQuickSleep();

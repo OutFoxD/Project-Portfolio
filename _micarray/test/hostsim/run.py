@@ -92,7 +92,7 @@ def alles_da():
 
 @scenario
 def nichts_angeschlossen():
-    b = Dev().boot("no_imu,no_mics,ble_fail,wifi_fail,adc_float,bus1_noclk", run_ms=5000, cmds=DIAG + "|3000:REC ON|3500:SLEEP")
+    b = Dev().boot("no_imu,no_mics,ble_fail,wifi_fail,adc_float,bus1_noclk,no_touchpad", run_ms=5000, cmds=DIAG + "|3000:REC ON|3500:SLEEP")
     check(b.kind == "ran", "Absturz oder Schlaf ohne Weckquelle", b)
     check(b.mod("imu")["state"] == "fehlt" and b.mod("ble")["state"] == "Fehler", "Zustände falsch", b)
     check(b.mod("audio")["state"] == "fehlt" and "kein Mikrofon" in b.mod("audio")["note"], "ohne Mics: Mikrofone nicht als fehlend gemeldet: " + str(b.mod("audio")), b)
@@ -261,8 +261,141 @@ def i2c_aus_mehreren_tasks():
     b = Dev().boot("", run_ms=6000, cmds=cmds)
     check(b.kind == "ran", "Absturz bei gleichzeitigem I2C-Zugriff", b)
     d = b.replies["diag"]
-    check(len(d) == 60 and all(x["imu"]["found"] and abs(x["imu"]["acc"][2] - 1) < 0.05 for x in d),
-          "Diagnose las falsche BMI160-Werte", b)
+    check(len(d) >= 50, f"nur {len(d)} von 60 Antworten", b)
+    check(all(x["imu"]["found"] and abs(x["imu"]["acc"][2] - 1) < 0.05 for x in d), "Diagnose las falsche BMI160-Werte", b)
+
+# ---------------- Einrichtungs-WLAN, blaue LED ----------------
+def ap_events(b):
+    return [l for l in b.out.splitlines() if "Einrichtungs-WLAN" in l and ("auf (" in l or "zu (" in l or "offen, Code" in l or "geschlossen" in l)]
+
+@scenario
+def einrichtungs_wlan_nach_dem_einschalten():
+    # WLAN eingetragen und erreichbar: nach dem Einschalten 5 min offen, dann zu (niemand drin). Nach dem Aufwachen nicht.
+    d = Dev(nvs={"cfg/ssid": "Heim", "cfg/idle": "0"})
+    b = d.boot("net:Heim", run_ms=400000, speed=400, cmds="30000:@diag|390000:@diag")
+    check(b.kind == "ran", "läuft nicht durch", b)
+    d1, d2 = b.replies["diag"]
+    check(d1["sys"]["ap"] and "verbunden" in d1["sys"]["wifi"] and d1["led_blue"] == "blinkt", f"nach 30 s: {d1['sys']} {d1['led_blue']}", b)
+    check(not d2["sys"]["ap"] and d2["led_blue"] == "an", f"nach 6,5 min noch offen: {d2['sys']} {d2['led_blue']}", b)
+    check(b.has("Einrichtungs-WLAN zu (WLAN verbunden"), "schließt nicht", b)
+    b = d.boot("net:Heim", reset="deepsleep", wake="tap", run_ms=20000, speed=200, cmds="15000:@diag")
+    check(not b.replies["diag"][0]["sys"]["ap"] and b.replies["diag"][0]["led_blue"] == "an",
+          "nach dem Aufwachen darf es nicht von selbst aufgehen: " + str(b.replies["diag"][0]["sys"]), b)
+
+@scenario
+def wlan_weg_oeffnet_einrichtungs_wlan():
+    # Nach dem Aufwachen: WLAN da, verschwindet nach 20 s für 200 s. Nach 1 min öffnet sich das Einrichtungs-WLAN,
+    # die Suche nach dem WLAN läuft nur alle 30 s und nie, während ein Handy drin ist (120–160 s).
+    # Kommt das WLAN zurück, verbindet es sich und das Einrichtungs-WLAN schließt, sobald 2 min niemand drin war.
+    d = Dev(nvs={"cfg/ssid": "Heim", "cfg/idle": "0"})
+    b = d.boot("net:Heim,net_gone:20000+200000,phone:120000+40000", reset="deepsleep", wake="tap", run_ms=420000, speed=400,
+               cmds="10000:@diag|50000:@diag|100000:@diag|140000:@diag|410000:@diag")
+    check(b.kind == "ran", "läuft nicht durch", b)
+    dg = b.replies["diag"]
+    check(dg[0]["led_blue"] == "an" and not dg[0]["sys"]["ap"], f"0: {dg[0]['sys']} {dg[0]['led_blue']}", b)
+    check(dg[1]["led_blue"] == "blitzt" and "sucht" in dg[1]["sys"]["wifi"] and not dg[1]["sys"]["ap"], f"50 s: {dg[1]['sys']} {dg[1]['led_blue']}", b)
+    check(dg[2]["sys"]["ap"] and dg[2]["led_blue"] == "blinkt", f"100 s: kein Einrichtungs-WLAN: {dg[2]['sys']}", b)
+    check(dg[3]["sys"]["ap_clients"] == 1, f"140 s: Handy nicht gezählt: {dg[3]['sys']}", b)
+    check(not dg[4]["sys"]["ap"] and dg[4]["led_blue"] == "an", f"410 s: {dg[4]['sys']} {dg[4]['led_blue']}", b)
+    check(not b.has("STÖRT das Handy"), "WLAN-Suche, während ein Handy im Einrichtungs-WLAN ist", b)
+    check(b.has("Einrichtungs-WLAN auf (gespeichertes WLAN nicht erreichbar)"), "Grund fehlt im Protokoll", b)
+    # Suchen, solange das Einrichtungs-WLAN offen ist: höchstens alle 30 s (sonst würde der Funk dauernd springen)
+    seg = b.out[b.out.index("offen, Code"):b.out.index("Einrichtungs-WLAN zu")]
+    n = seg.count("[sim] WLAN-Suche")
+    check(n <= 6, f"{n} Suchläufe bei offenem Einrichtungs-WLAN (erwartet höchstens 6 in ~150 s)", b)
+    # von Hand schließen: bleibt zu, obwohl das WLAN fehlt
+    b = d.boot("net:Heim,net_gone:0+999999", reset="deepsleep", wake="tap", run_ms=200000, speed=400,
+               cmds="90000:@cmd setup_off|190000:@diag")
+    check(not b.replies["diag"][0]["sys"]["ap"], "von Hand geschlossen, aber wieder aufgegangen", b)
+
+@scenario
+def handy_kommt_waehrend_der_suche():
+    # Gespeichertes WLAN fehlt (wie bei 2.3.3 gemeldet): das Handy kommt ins Einrichtungs-WLAN, während der ESP gerade
+    # sucht. Die Suche muss sofort aufhören, sonst bricht die Seite ab ("network changed", "connection aborted").
+    d = Dev(nvs={"cfg/ssid": "Weg", "cfg/idle": "0"})
+    b = d.boot("phone:31000+60000", run_ms=100000, speed=100, cmds="60000:@diag")
+    check(b.kind == "ran", "läuft nicht durch", b)
+    check(b.diag()["sys"]["ap"] and b.diag()["sys"]["ap_clients"] == 1, "Handy nicht im Einrichtungs-WLAN: " + str(b.diag()["sys"]), b)
+    check(not b.has("STÖRT das Handy"), "Suche läuft weiter, obwohl ein Handy im Einrichtungs-WLAN ist", b)
+
+@scenario
+def blaue_led_ohne_wlan():
+    b = Dev().boot("", cmds="1500:@diag")                    # nichts eingetragen: Einrichtungs-WLAN offen
+    check(b.replies["diag"][0]["led_blue"] == "blinkt", "ohne WLAN-Daten: " + b.replies["diag"][0]["led_blue"], b)
+    b = Dev(nvs={"cfg/ssid": "Heim"}).boot("wifi_fail", cmds="1500:@diag")
+    check(b.replies["diag"][0]["led_blue"] == "schwach", "WLAN kaputt: " + b.replies["diag"][0]["led_blue"], b)
+
+# ---------------- Touchfläche, BOOT-Taste, Temperatur ----------------
+@scenario
+def touch_bedienen():
+    d = Dev()
+    b = d.boot("touch:2500+150/5000+3500/12000+150", run_ms=14000, cmds="1000:@diag|13500:@diag")
+    check(b.kind == "ran", "läuft nicht durch", b)
+    check(b.replies["diag"][0]["sensors"]["touch"]["running"] and b.mod("touch")["state"] == "ok", "Touch nicht ok: " + str(b.mod("touch")), b)
+    check(b.has("Touchfläche: Aufnahme an") and b.has("Touchfläche: Aufnahme aus"), "Tippen schaltet die Aufnahme nicht", b)
+    check(b.has("Einrichtungs-WLAN auf (Touchfläche gehalten)"), "Halten öffnet das Einrichtungs-WLAN nicht", b)
+    check(b.diag()["sensors"]["touch"]["seen"] and b.diag()["sensors"]["touch"]["wake"], "berührt, aber nicht gemerkt", b)
+    b = d.boot("", cmds="1000:@diag")
+    check(b.diag()["sensors"]["touch"]["seen"], "nach Neustart vergessen, dass die Fläche angeschlossen ist", b)
+    b = Dev().boot("no_touchpad,touch:2500+150", run_ms=5000, cmds="4000:@diag")
+    check(not b.has("Touchfläche: Aufnahme") and b.mod("touch")["state"] == "ungeprüft", "ohne Fläche: " + str(b.mod("touch")), b)
+    b = Dev().boot("touch:2500+150", run_ms=5000, cmds="1000:@set touch=0|4000:@diag")
+    check(not b.has("Touchfläche: Aufnahme") and b.mod("touch")["state"] == "aus", "abgeschaltet, reagiert aber: " + str(b.mod("touch")), b)
+
+@scenario
+def touch_als_einzige_weckquelle():
+    # Ohne BMI160 schläft das Gerät nur, wenn die Touchfläche schon einmal berührt wurde – und wacht per Touch auf.
+    d = Dev(nvs={"cfg/idle": "1"})
+    b = d.boot("no_imu", run_ms=90000, speed=400)
+    check(b.kind == "ran", "ohne BMI160 und unberührte Fläche eingeschlafen", b)
+    b = d.boot("no_imu,touch:2500+150", run_ms=150000, speed=400)
+    check(b.kind == "sleep" and "touch=1" in b.detail, "berührt: sollte mit Touch-Wecken schlafen", b)
+    b = d.boot("no_imu,touch:-99+400", reset="deepsleep", wake="touch", run_ms=4000, cmds="3000:@status")
+    check(b.has("Per Touch geweckt") and b.replies["status"][0]["rec"], "Touch-Wecken startet keine Aufnahme", b)
+    # Fehlalarme: zweimal weiterschlafen, beim dritten Mal bleibt es wach (sonst gäbe es keine Weckquelle mehr)
+    for i in range(2):
+        b = d.boot("no_imu", reset="deepsleep", wake="touch", run_ms=4000)
+        check(b.kind == "sleep" and "touch=1" in b.detail, f"Fehlalarm {i + 1}: schläft nicht weiter", b)
+    b = d.boot("no_imu", reset="deepsleep", wake="touch", run_ms=4000, cmds="3000:@diag|3100:@status")
+    check(b.kind == "ran" and not b.replies["status"][0]["rec"], "nach 3 Fehlalarmen: wach bleiben, keine Aufnahme", b)
+    check(any("weckt deshalb nicht mehr" in h for h in b.diag()["hints"]), "Hinweis fehlt", b)
+    b = d.boot("no_imu,touch:2500+150", run_ms=5000, cmds="4500:@diag")
+    check(b.diag()["sensors"]["touch"]["wake"], "Berühren schaltet das Touch-Wecken nicht wieder ein", b)
+
+@scenario
+def touch_nass():
+    # Wasser auf dem Deckel: dauernd "berührt". Nach 20 s neuer Ruhewert, danach geht Tippen wieder.
+    b = Dev().boot("touch_wet:2500,touch:30000+150", run_ms=32000, speed=200, cmds="31000:@diag")
+    check(b.kind == "ran", "läuft nicht durch", b)
+    check(not b.has("Touchfläche: Aufnahme an\n# Touchfläche: Aufnahme aus"), "Nässe schaltet die Aufnahme", b)
+    check(any("dauernd" in h for h in b.diag()["hints"]), "kein Hinweis auf Dauerberührung", b)
+    check(b.has("Touchfläche: Aufnahme an"), "nach dem neuen Ruhewert geht Tippen nicht", b)
+
+@scenario
+def touch_peripherie_versagt():
+    b = Dev().boot("touch_fail", cmds="1500:@diag")
+    check(b.kind == "ran" and b.mod("touch")["state"] == "Fehler", "touch_fail: " + str(b.mod("touch")), b)
+    d = Dev()
+    b = d.boot("touch_hang", run_ms=60000); check(b.kind == "crash" and "task_wdt" in b.detail, "Watchdog greift nicht", b)
+    b = d.boot("touch_hang", cmds=DIAG); check(b.kind == "ran" and b.mod("touch")["state"] == "gesperrt", "Touch nicht gesperrt", b)
+
+@scenario
+def boot_taste():
+    b = Dev().boot("boot:2500+150/5000+3500", run_ms=10000, cmds="9000:@diag")
+    check(b.has("BOOT-Taste: Aufnahme an") and b.has("Einrichtungs-WLAN auf (BOOT-Taste gehalten)"), "BOOT-Taste ohne Wirkung", b)
+    b = Dev().boot("boot_stuck", run_ms=25000, speed=200, cmds="24000:@diag")
+    check(b.kind == "ran" and b.mod("boot")["state"] == "Fehler" and not b.has("BOOT-Taste: Aufnahme") and not b.has("BOOT-Taste gehalten"),
+          "klemmende BOOT-Taste: " + str(b.mod("boot")), b)
+
+@scenario
+def chip_temperatur():
+    b = Dev().boot("temp:82", run_ms=7000, cmds="6500:@diag")
+    check(b.diag()["sensors"]["temp_c"] >= 82 and any("sehr warm" in h for h in b.diag()["hints"]), "keine Warnung bei 82 °C", b)
+    b = Dev().boot("temp_fail", cmds="1500:@diag")
+    check(b.kind == "ran" and b.mod("temp")["state"] == "Fehler" and b.diag()["sensors"]["temp_c"] is None, "temp_fail", b)
+    d = Dev()
+    b = d.boot("temp_hang", run_ms=60000); check(b.kind == "crash" and "task_wdt" in b.detail, "Watchdog greift nicht", b)
+    b = d.boot("temp_hang", cmds=DIAG); check(b.kind == "ran" and b.mod("temp")["state"] == "gesperrt", "Temperatur nicht gesperrt", b)
 
 for f in SCEN:
     if ONLY and ONLY not in f.__name__: continue

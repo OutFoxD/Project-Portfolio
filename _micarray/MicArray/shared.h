@@ -6,7 +6,7 @@
 //  Gemeinsamer Zustand aller Module
 // ---------------------------------------------------------------------
 struct SharedState {
-  volatile bool     active      = false;  // Gerät an (blaue LED)
+  volatile bool     active      = false;  // Gerät an (wach)
   volatile bool     recording   = false;  // Aufnahme läuft (rote LED pulsiert)
   volatile bool     cloud       = false;  // WebSocket verbunden (grüne LED)
   volatile bool     bleLinked   = false;  // BLE-Empfänger hat Audio abonniert
@@ -15,8 +15,12 @@ struct SharedState {
   volatile bool     vbus        = false;  // Ladegerät steckt (Ladebuchse am TP4056)
   volatile bool     usbHost     = false;  // Rechner an der USB-Buchse des ESP (Daten, Web-Tool)
   volatile bool     sdOk        = false;
-  volatile bool     setupMode   = false;  // Einrichtungs-WLAN offen (blaue LED blinkt)
-  volatile bool     wifiUp      = false;  // mit dem WLAN verbunden
+  volatile bool     setupMode   = false;  // Einrichtungs-WLAN soll offen sein (Hauptschleife entscheidet)
+  volatile bool     apUp        = false;  // Einrichtungs-WLAN ist wirklich offen (WLAN-Task; blaue LED blinkt)
+  volatile uint8_t  apClients   = 0;      // Handys/Rechner im Einrichtungs-WLAN
+  volatile bool     wifiUp      = false;  // mit dem WLAN verbunden (blaue LED an)
+  volatile bool     wifiSearching = false; // gespeichertes WLAN eingetragen, aber nicht verbunden (blaue LED blitzt)
+  volatile float    chipTempC   = NAN;    // Chip-Temperatur (NAN = nicht messbar)
   volatile uint16_t battMv      = 0;
   volatile uint32_t lastActivityMs = 0;   // Sprache, Bewegung oder Befehl
   volatile uint32_t sessionId   = 0;      // zählt jede Aufnahme hoch

@@ -26,6 +26,7 @@ void settingsDefaults() {
   S.onboardLed = true;
   S.onboardBright = ONBOARD_LED_BRIGHTNESS;
   copyStr(S.tz, sizeof(S.tz), TZ_INFO);
+  S.touch = TOUCH_THRESHOLD;
 }
 
 // Strings nur lesen, wenn vorhanden (sonst meldet Preferences einen Fehler im Log)
@@ -55,6 +56,8 @@ void settingsLoad() {
   getS(p, "tz", S.tz, sizeof(S.tz));
   getS(p, "admin", S.adminPass, sizeof(S.adminPass));
   S.bench = p.getBool("bench", S.bench);
+  S.touch = p.getUChar("touch", S.touch);
+  S.touchSeen = p.getBool("tseen", S.touchSeen);
   p.end();
 }
 
@@ -79,6 +82,16 @@ void settingsSave() {
   p.putString("tz", S.tz);
   p.putString("admin", S.adminPass);
   p.putBool("bench", S.bench);
+  p.putUChar("touch", S.touch);
+  p.putBool("tseen", S.touchSeen);
+  p.end();
+}
+
+void settingsMarkTouchSeen() {
+  S.touchSeen = true;
+  Preferences p;
+  if (!p.begin("cfg", false)) return;
+  p.putBool("tseen", true);
   p.end();
 }
 
@@ -122,6 +135,7 @@ bool settingsSet(const char* k, const char* v, bool* restart) {
   else if (!strcmp(k, "led"))       { if (!toInt(v, 0, 255, &x)) return false; S.led = x; }
   else if (!strcmp(k, "onboard_led")) { S.onboardLed = toBool(v); }
   else if (!strcmp(k, "bench"))     { S.bench = toBool(v); }
+  else if (!strcmp(k, "touch"))     { if (!toInt(v, 0, 20, &x)) return false; S.touch = x; }
   else if (!strcmp(k, "onboard_bright")) { if (!toInt(v, 0, 255, &x)) return false; S.onboardBright = x; }
   else if (!strcmp(k, "tz"))        { if (!*v) return false; copyStr(S.tz, sizeof(S.tz), v); }
   else if (!strcmp(k, "admin_pass")){ if (!*v) return true;            // leer = unverändert
@@ -155,12 +169,12 @@ size_t settingsJson(char* out, size_t len) {
   return snprintf(out, len,
     "{\"name\":%s,\"wifi_ssid\":%s,\"wifi_pass_set\":%s,\"ws_enable\":%s,\"ws_url\":%s,\"ws_token\":%s,"
     "\"ble\":%s,\"sd\":%s,\"cal\":%s,\"rec_on_usb\":%s,\"idle_min\":%u,\"tap\":%u,\"led\":%u,"
-    "\"onboard_led\":%s,\"onboard_bright\":%u,\"tz\":%s,\"admin_pass_set\":%s,\"bench\":%s}",
+    "\"onboard_led\":%s,\"onboard_bright\":%u,\"tz\":%s,\"admin_pass_set\":%s,\"bench\":%s,\"touch\":%u}",
     a, b, S.wifiPass[0] ? "true" : "false", S.wsEnable ? "true" : "false", c, d,
     S.bleEnable ? "true" : "false", S.sdEnable ? "true" : "false", S.calEnable ? "true" : "false",
     S.recOnUsb ? "true" : "false", (unsigned)S.idleMin, (unsigned)S.tap, (unsigned)S.led,
     S.onboardLed ? "true" : "false", (unsigned)S.onboardBright, e, S.adminPass[0] ? "true" : "false",
-    S.bench ? "true" : "false");
+    S.bench ? "true" : "false", (unsigned)S.touch);
 }
 
 const char* setupCode() {

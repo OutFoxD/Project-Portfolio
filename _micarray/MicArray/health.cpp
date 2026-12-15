@@ -103,7 +103,7 @@ bool healthMayStart(Mod m) {
 void healthEnter(Mod m) {
   if (m >= M_COUNT) return;
   gm.inProgress |= (1u << m); save();
-  enterMs[m] = millis() | 1;
+  uint32_t t = millis(); enterMs[m] = t ? t : 1;
   healthSet(m, ModState::Starting);
 }
 
@@ -127,11 +127,12 @@ bool healthSafeMode() { return gm.safe; }
 
 const char* healthName(Mod m) {
   static const char* const N[M_COUNT] = {"Einstellungsspeicher", "Mikrofone (I2S)", "BMI160", "LEDs",
-                                         "Bluetooth", "WLAN", "Akkumessung"};
+                                         "Bluetooth", "WLAN", "Akkumessung", "Touchfläche", "BOOT-Taste",
+                                         "Chip-Temperatur"};
   return m < M_COUNT ? N[m] : "?";
 }
 const char* healthKey(Mod m) {
-  static const char* const K[M_COUNT] = {"nvs", "audio", "imu", "leds", "ble", "wifi", "batt"};
+  static const char* const K[M_COUNT] = {"nvs", "audio", "imu", "leds", "ble", "wifi", "batt", "touch", "boot", "temp"};
   return m < M_COUNT ? K[m] : "?";
 }
 const char* healthStateName(ModState s) {
@@ -152,7 +153,8 @@ void healthLoop(uint32_t nowMs) {
     if (gm.crashes) { gm.crashes = 0; save(); }
   }
   for (int m = 0; m < M_COUNT; m++)          // Start hängt (ohne Absturz): melden, nicht sperren
-    if (enterMs[m] && nowMs - enterMs[m] > HANG_MS && st[m] == ModState::Starting)
+    // vorzeichenbehaftet: der WLAN-Task kann seinen Start einen Augenblick nach nowMs eintragen
+    if (enterMs[m] && (int32_t)(nowMs - enterMs[m]) > (int32_t)HANG_MS && st[m] == ModState::Starting)
       healthSet((Mod)m, ModState::Failed, "Start hängt");
 }
 

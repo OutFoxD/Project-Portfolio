@@ -5,6 +5,7 @@
 #include "power.h"
 #include "pins.h"
 #include "config.h"
+#include "sensors.h"
 
 // Rechner an der USB-Buchse des ESP. Die Buchse hat keinen eigenen Spannungs-Pin zum ESP.
 #if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
@@ -30,6 +31,8 @@ bool powerUsbHost() { return false; }
 
 // Weckt der Doppeltipp? Nur wenn der BMI160 lief. Übersteht den Tiefschlaf (für den Prüf-Weckruf).
 static RTC_DATA_ATTR bool sleepWithTap = false;
+static RTC_DATA_ATTR bool sleepWithTouch = false;
+bool powerSleptWithTap() { return sleepWithTap; }
 
 WakeReason powerWakeReason() {
   switch (esp_sleep_get_wakeup_cause()) {
@@ -40,6 +43,7 @@ WakeReason powerWakeReason() {
       return WakeReason::Other;
     }
     case ESP_SLEEP_WAKEUP_TIMER: return WakeReason::TimerCheck;
+    case ESP_SLEEP_WAKEUP_TOUCHPAD: return WakeReason::Touch;
     case ESP_SLEEP_WAKEUP_UNDEFINED: return WakeReason::PowerOn;
     default: return WakeReason::Other;
   }
@@ -87,9 +91,10 @@ BattProbe powerProbeBattery(uint16_t* mv) {
 
 bool powerVbus() { return digitalRead(PIN_VBUS_DET) == HIGH; }
 
-static void armAndSleep(bool tap) {
+static void armAndSleep(bool tap, bool touch) {
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
   sleepWithTap = tap;
+  sleepWithTouch = touch && touchArmStored();        // Touch-Treiber schaltet das Wecken und die RTC-Domäne selbst ein
   uint64_t mask = 0;
   if (tap) {
     mask |= 1ULL << PIN_IMU_INT;                       // Doppeltipp weckt
@@ -108,12 +113,13 @@ static void armAndSleep(bool tap) {
   esp_deep_sleep_start();
 }
 
-void powerDeepSleep(bool tapWake) {
-  armAndSleep(tapWake);
+void powerDeepSleep(bool tapWake, bool touchWake) {
+  if (touchWake) touchWake = touchPrepareSleep();    // Ruhewert jetzt merken
+  armAndSleep(tapWake, touchWake);
   for (;;) {}
 }
 
 void powerQuickSleep() {
-  armAndSleep(sleepWithTap);
+  armAndSleep(sleepWithTap, sleepWithTouch);
   for (;;) {}
 }

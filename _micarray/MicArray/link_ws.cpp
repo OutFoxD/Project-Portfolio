@@ -104,6 +104,8 @@ static void netTask(void*) {
   uint64_t pos = 0; uint32_t seq = 0;
   uint32_t sentSession = 0;                   // Aufnahme, zu der pos gehört
   bool wasCloud = false, announcedRec = false;
+  bool autoRcOff = false;                     // Treiber-Neuverbinden aus (solange das Einrichtungs-WLAN offen ist)
+  uint32_t lastTry = 0, lastApPoll = 0;
   uint32_t finishedSession = 0;               // diese Aufnahme ist beim Server abgeschlossen
   uint32_t lastStatus = 0;
 
@@ -137,7 +139,7 @@ static void netTask(void*) {
       WiFi.setSleep(G.bleState == 1);         // ohne BLE: kein Modem-Schlaf, gleichmäßiger Durchsatz fürs Audio
                                               // (mit BLE verlangt die Funk-Koexistenz den Modem-Schlaf)
       WiFi.begin(S.wifiSsid, S.wifiPass);
-      staOn = true;
+      staOn = true; lastTry = millis();
     }
     if (!webOn && (apOn || staOn)) { webBegin(); webOn = true; }
 
@@ -145,6 +147,29 @@ static void netTask(void*) {
     if (up != G.wifiUp) {
       G.wifiUp = up;
       if (up) dlog("# WLAN: %s  ->  http://%s.local  (%s)\n", S.wifiSsid, hostName(), WiFi.localIP().toString().c_str());
+    }
+    G.wifiSearching = staOn && !up;
+    G.apUp = apOn;
+    if (!apOn) G.apClients = 0;
+    else if (millis() - lastApPoll > 500) {
+      lastApPoll = millis();
+      uint8_t was = G.apClients;
+      G.apClients = (uint8_t)WiFi.softAPgetStationNum();
+      // Handy kommt ins Einrichtungs-WLAN, während der ESP noch das gespeicherte WLAN sucht: Suche abbrechen,
+      // sonst springt der Funk weiter über die Kanäle und die Seite lädt nicht ("Verbindung abgebrochen").
+      if (G.apClients && !was && staOn && !up) { WiFi.disconnect(false); lastTry = millis(); }
+    }
+    // ---- gespeichertes WLAN suchen ----
+    // Ist das Einrichtungs-WLAN offen, sucht der ESP nicht dauernd (der Funk springt dabei über alle Kanäle und das
+    // Handy im Einrichtungs-WLAN verliert die Verbindung): alle 30 s ein Versuch, keiner, solange jemand drin ist.
+    // Sonst verbindet der WLAN-Treiber selbst laufend neu.
+    if (apOn != autoRcOff) {
+      autoRcOff = apOn;
+      WiFi.setAutoReconnect(!apOn);
+      if (!apOn && staOn && !up) { WiFi.reconnect(); lastTry = millis(); }
+    }
+    if (apOn && staOn && !up && !G.apClients && millis() - lastTry > STA_RETRY_AP_S * 1000UL) {
+      WiFi.reconnect(); lastTry = millis();
     }
     if (up && !services) {
       services = true;
@@ -224,7 +249,7 @@ static void netTask(void*) {
   }
   webStop();
   if (wsOn) ws.disconnect();
-  G.cloud = false; G.wifiUp = false;
+  G.cloud = false; G.wifiUp = false; G.wifiSearching = false; G.apUp = false; G.apClients = 0;
   MDNS.end();
   WiFi.softAPdisconnect(true);
   WiFi.disconnect(true);

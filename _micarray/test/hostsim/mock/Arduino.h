@@ -73,6 +73,11 @@ enum adc_attenuation_t { ADC_0db, ADC_2_5db, ADC_6db, ADC_11db };
 inline void analogReadResolution(int) {}
 inline void analogSetPinAttenuation(int, adc_attenuation_t) {}
 inline uint32_t analogReadMilliVolts(int pin) { return sim_adc_mv(pin); }
+// Touch (Kern 3.3, ESP32-S3: Wert steigt beim Berühren) und Chip-Temperatur – Modell in sim.cpp
+typedef uint32_t touch_value_t;
+touch_value_t touchRead(uint8_t pin);
+void touchSleepWakeUpEnable(uint8_t pin, touch_value_t threshold);
+float temperatureRead();
 inline uint16_t analogRead(int pin) { return sim_adc_mv(pin) * 4095 / 3100; }
 inline void* ps_malloc(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
 inline void configTzTime(const char*, const char*, const char* = nullptr, const char* = nullptr) {}

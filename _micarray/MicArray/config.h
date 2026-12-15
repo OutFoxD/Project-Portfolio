@@ -6,7 +6,7 @@
 //  übernommen und lassen sich danach im Web-Interface ändern (gespeichert im Flash).
 // =====================================================================
 
-#define FW_VERSION         "2.3.3"
+#define FW_VERSION         "2.4.0"
 #define DEVICE_NAME        "MicArray"        // Gerätekennung = DEVICE_NAME + 4 Stellen der MAC
 
 // ---------- Voreinstellungen (im Web-Interface änderbar) ----------
@@ -23,8 +23,13 @@
 #define WIFI_ENABLE        1
 #define BLE_ENABLE         1          // 0 = Bluetooth gar nicht einbauen (spart Flash/RAM)
 #define WEB_ENABLE         1          // Web-Interface
-#define SETUP_AP_TIMEOUT_MIN 15       // Einrichtungs-WLAN schließt sich nach 15 min ohne Zugriff
+#define SETUP_AP_TIMEOUT_MIN 15       // von Hand geöffnetes Einrichtungs-WLAN schließt sich nach 15 min ohne Zugriff
 #define SETUP_FLIP_S       3          // Gerät so lange auf den Kopf legen -> Einrichtungs-WLAN
+#define SETUP_BOOT_MIN     5          // nach dem Einschalten (nicht nach dem Aufwachen) so lange offen
+#define WIFI_FALLBACK_S    60         // gespeichertes WLAN so lange nicht erreichbar -> Einrichtungs-WLAN öffnet sich
+#define SETUP_AUTO_IDLE_S  120        // von selbst geöffnetes: schließt erst, wenn so lange niemand drin war
+#define STA_RETRY_AP_S     30         // bei offenem Einrichtungs-WLAN: so oft nach dem gespeicherten WLAN suchen
+                                      // (dauernd suchen würde das Handy im Einrichtungs-WLAN stören)
 
 // ---------- Audio ----------
 #define SAMPLE_RATE        16000      // 16000 reicht für Transkription; 48000 für feinere Richtung
@@ -72,14 +77,25 @@
 #define TAP_THRESHOLD      8          // x 62,5 mg (Messbereich ±2 g). Größer = fester tippen (Web-Interface)
 #define MOTION_THRESHOLD   20         // x 3,9 mg für "Gerät wird bewegt"
 
+// ---------- Touchfläche und BOOT-Taste (gleiche Bedienung) ----------
+#define TOUCH_THRESHOLD    3          // % über dem Ruhewert = berührt (Web-Interface, 0 = aus)
+#define BTN_TAP_MIN_MS     60         // kürzer: Störung
+#define BTN_TAP_MAX_MS     1000       // kurz drücken = wie Doppeltipp (Aufnahme an/aus)
+#define BTN_HOLD_MS        3000       // so lange halten = Einrichtungs-WLAN
+#define BTN_STUCK_MS       20000      // länger: gilt als hängend und wird ignoriert, bis losgelassen
+#define TOUCH_FALSE_WAKES  3          // so oft in Folge per Touch geweckt ohne Finger -> Touch weckt nicht mehr
+
+// ---------- Chip-Temperatur ----------
+#define TEMP_WARN_C        75         // darüber: Hinweis in der Diagnose
+
 // ---------- LEDs (3x WS2812 in Reihe) ----------
 #define LED_COUNT          3
-#define LED_IDX_ACTIVE     0          // links  – blau  – Gerät an (blinkt im Einrichtungsmodus)
+#define LED_IDX_ACTIVE     0          // links  – blau  – WLAN: an = verbunden, blitzt alle 2 s = sucht, blinkt = Einrichtungs-WLAN offen
 #define LED_IDX_REC        1          // Mitte  – rot   – Aufnahme (pulsiert)
 #define LED_IDX_CLOUD      2          // rechts – grün  – WebSocket verbunden
 #define LED_BRIGHTNESS     60         // 0..255 (Web-Interface)
 // Eingebaute RGB-LED fürs Prototyping: zeigt dieselben Zustände gemischt auf einer LED
-//   Rot = Aufnahme (pulsiert bis zur Kalibrierung), Grün = Cloud, Blau = an  (alle drei -> weiß)
+//   Rot = Aufnahme (pulsiert bis zur Kalibrierung), Grün = Cloud, Blau = WLAN wie LED 1  (alle drei -> weiß)
 #define ONBOARD_LED_ENABLE      1     // 0 = Code für die Board-LED gar nicht einbauen
 #define ONBOARD_LED_BRIGHTNESS  25    // 0..255, die Board-LED ist sehr hell (Web-Interface)
 

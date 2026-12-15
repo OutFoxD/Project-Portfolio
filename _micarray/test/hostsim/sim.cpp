@@ -10,7 +10,7 @@
 //  Umgebung:
 //   SIM_FAIL   kommagetrennt, z. B. "no_imu,ble_fail,batt:3300"   (siehe mock/*.h und unten)
 //   SIM_RESET  poweron|panic|task_wdt|brownout|sw|deepsleep|ext|usb   (Grund des Starts)
-//   SIM_WAKE   none|tap|vbus|timer                                     (nach Tiefschlaf)
+//   SIM_WAKE   none|tap|vbus|timer|touch                               (nach Tiefschlaf)
 //   SIM_RUN_MS so lange (virtuell, ab Ende von setup) laufen, dann "ran"   (Standard 4000)
 //   SIM_CMDS   Befehle an die COM-Buchse, ms ab Ende von setup: "1500:@diag full|3000:GUARD_CLEAR"
 //   SIM_FW     Firmware-Kennung (ELF-SHA256), Standard 5e1f…
@@ -52,6 +52,7 @@ static std::atomic<bool> ending{false};
 static const char* envOr(const char* k, const char* d) { const char* v = getenv(k); return v && *v ? v : d; }
 bool sim_fail(const char* w) { return fails.count(w) > 0; }
 long sim_param(const char* w, long d) { auto it = fails.find(w); return it == fails.end() || it->second.empty() ? d : atol(it->second.c_str()); }
+static std::string sim_str(const char* w) { auto it = fails.find(w); return it == fails.end() ? std::string() : it->second; }
 
 uint64_t sim_micros() {
   auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
@@ -134,10 +135,10 @@ void sim_crash(int reason, const char* why) {
   finish(b);
   for (;;) {}
 }
-static uint64_t sleepMask = 0; static bool sleepTimer = false;
+static uint64_t sleepMask = 0; static bool sleepTimer = false, sleepTouch = false;
 void sim_end(const char* how) {
   char b[160];
-  if (!strcmp(how, "sleep")) snprintf(b, sizeof(b), "sleep wake_mask=0x%llx timer=%d", (unsigned long long)sleepMask, sleepTimer);
+  if (!strcmp(how, "sleep")) snprintf(b, sizeof(b), "sleep wake_mask=0x%llx timer=%d touch=%d", (unsigned long long)sleepMask, sleepTimer, sleepTouch);
   else snprintf(b, sizeof(b), "%s", how);
   finish(b);
   for (;;) {}
@@ -251,7 +252,20 @@ int gpio_pulldown_en(gpio_num_t p) { sim_pull(p, 2); return 0; }
 int gpio_pulldown_dis(gpio_num_t p) { if (pulls[p] == 2) sim_pull(p, 0); return 0; }
 int gpio_pullup_en(gpio_num_t p) { sim_pull(p, 1); return 0; }
 int gpio_pullup_dis(gpio_num_t p) { if (pulls[p] == 1) sim_pull(p, 0); return 0; }
+// Zeit ab Ende von setup (während des Starts: -1) und Zeitfenster "start+dauer/start+dauer…"
+static long relMs() { return setupDone >= 0 ? (long)sim_millis() - (long)setupDone : -1; }
+static bool inWindows(const char* key) {
+  std::string v = sim_str(key); long r = relMs();
+  for (size_t a = 0; a < v.size();) {
+    size_t b = v.find('/', a); if (b == std::string::npos) b = v.size();
+    std::string e = v.substr(a, b - a); size_t p = e.find('+');
+    if (p != std::string::npos) { long s = atol(e.substr(0, p).c_str()), d = atol(e.substr(p + 1).c_str()); if (r >= s && r < s + d) return true; }
+    a = b + 1;
+  }
+  return false;
+}
 int sim_digital(int pin) {
+  if (pin == 0) return sim_fail("boot_stuck") || inWindows("boot") ? 0 : 1;   // BOOT-Taste (Pull-up auf dem Board)
   if (pin == 2) return sim_fail("vbus") ? 1 : 0;                     // Ladegerät (TP4056 IN+/2)
   if (pin == 10) {                                                   // INT1 des BMI160
     if (sim_fail("tap_now")) return 1;
@@ -271,6 +285,28 @@ uint32_t sim_adc_mv(int pin) {
   return pd ? pin_mv * 47 / 100 : pin_mv;                           // 100k/100k gegen ~45k Pull-down
 }
 
+// ---------------- Touch und Temperatur ----------------
+// SIM_FAIL: touch:<start+dauer>/… (Finger drauf, ms ab Ende von setup; Start < 0 = schon beim Start),
+// no_touchpad (keine Kupferfläche angeschlossen), touch_fail (Peripherie liefert 0), touch_hang,
+// touch_wet:<ms> (ab da dauernd +10 %: Wasser auf dem Deckel), temp:<°C>, temp_fail, temp_hang
+touch_value_t touchRead(uint8_t pin) {
+  if (pin != 14) return 0;
+  if (sim_fail("touch_hang")) for (;;) sim_sleep_ms(100);
+  if (sim_fail("touch_fail")) return 0;
+  bool pad = !sim_fail("no_touchpad");
+  uint32_t v = (pad ? 30000 : 18000) + rand() % 60;
+  long wet = sim_param("touch_wet", -1);
+  if (pad && wet >= 0 && relMs() >= wet) v += v / 10;
+  if (pad && inWindows("touch")) v += v * 8 / 100;                   // Finger: +8 %
+  return v;
+}
+void touchSleepWakeUpEnable(uint8_t pin, touch_value_t thr) { if (pin == 14 && thr > 0) sleepTouch = true; }
+float temperatureRead() {
+  if (sim_fail("temp_hang")) for (;;) sim_sleep_ms(100);
+  if (sim_fail("temp_fail")) return NAN;
+  return (float)sim_param("temp", 45) + (rand() % 10) / 10.0f;
+}
+
 // ---------------- Tiefschlaf / Reset ----------------
 esp_reset_reason_t esp_reset_reason() {
   for (int i = 0; i < 12; i++) if (resetName == RESET_NAMES[i]) return (esp_reset_reason_t)i;
@@ -280,10 +316,11 @@ esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() {
   if (resetName != "deepsleep") return ESP_SLEEP_WAKEUP_UNDEFINED;
   if (wakeName == "timer") return ESP_SLEEP_WAKEUP_TIMER;
   if (wakeName == "tap" || wakeName == "vbus") return ESP_SLEEP_WAKEUP_EXT1;
+  if (wakeName == "touch") return ESP_SLEEP_WAKEUP_TOUCHPAD;
   return ESP_SLEEP_WAKEUP_UNDEFINED;
 }
 uint64_t esp_sleep_get_ext1_wakeup_status() { return wakeName == "tap" ? 1ULL << 10 : wakeName == "vbus" ? 1ULL << 2 : 0; }
-int esp_sleep_disable_wakeup_source(esp_sleep_source_t) { sleepMask = 0; sleepTimer = false; return 0; }
+int esp_sleep_disable_wakeup_source(esp_sleep_source_t) { sleepMask = 0; sleepTimer = false; sleepTouch = false; return 0; }
 int esp_sleep_enable_timer_wakeup(uint64_t) { sleepTimer = true; return 0; }
 int esp_sleep_enable_ext1_wakeup(uint64_t m, esp_sleep_ext1_wakeup_mode_t) { sleepMask = m; return 0; }
 int esp_sleep_pd_config(esp_sleep_pd_domain_t, esp_sleep_pd_option_t) { return 0; }
@@ -370,6 +407,10 @@ esp_err_t i2s_channel_read(i2s_chan_handle_t h, void* buf, size_t n, size_t* got
 
 // ---------------- Funk ----------------
 WiFiClass WiFi; MDNSResponder MDNS; ArduinoOTAClass ArduinoOTA; SDFS SD; UpdateClass Update;
+static std::recursive_mutex wifiMx;
+static int wMode = 0, wTries = 0;
+static bool wAp = false, wAuto = true, wConn = false, wTrying = false;
+static std::string wSsid; static uint32_t wTryEnd = 0, wDisturb = 0; static bool wFlagged = false;
 bool WiFiClass::mode(wifi_mode_t m) {
   static bool started = false;
   if (m != WIFI_OFF && !started) {
@@ -378,8 +419,51 @@ bool WiFiClass::mode(wifi_mode_t m) {
     if (sim_fail("wifi_fail")) return false;
     started = true;
   }
+  std::lock_guard<std::recursive_mutex> l(wifiMx);
+  wMode = m; if (!(m & WIFI_AP)) wAp = false;
+  if (!(m & WIFI_STA)) { wConn = wTrying = false; }
   return true;
 }
+int WiFiClass::getMode() { std::lock_guard<std::recursive_mutex> l(wifiMx); return wMode | (wAp ? WIFI_AP : 0); }
+static uint8_t phones() { return wAp && inWindows("phone") ? 1 : 0; }
+static bool netThere() {
+  std::string n = sim_str("net");
+  return !n.empty() && n == wSsid && !inWindows("net_gone");
+}
+static void wTry() {                         // ein Verbindungsversuch: der Funk sucht ~3 s auf allen Kanälen
+  wTrying = true; wTryEnd = sim_millis() + 3000; wTries++; wFlagged = false; wDisturb = 0;
+  char b[200];
+  snprintf(b, sizeof(b), "# [sim] WLAN-Suche nach \"%s\"%s\n", wSsid.c_str(), phones() ? " – STÖRT das Handy im Einrichtungs-WLAN" : "");
+  sim_out(0, b, strlen(b));
+}
+static void wStep() {
+  // Sucht der Funk weiter, obwohl ein Handy im Einrichtungs-WLAN ist (länger als 1 s), stört das dessen Verbindung
+  if (wTrying && phones()) {
+    if (!wDisturb) wDisturb = sim_millis() | 1;
+    else if (!wFlagged && sim_millis() - wDisturb > 1000) {
+      wFlagged = true;
+      const char* m = "# [sim] WLAN-Suche läuft weiter – STÖRT das Handy im Einrichtungs-WLAN\n"; sim_out(0, m, strlen(m));
+    }
+  } else wDisturb = 0;
+  if (wConn && !netThere()) { wConn = false; if (wAuto) wTry(); }
+  if (wTrying && (int32_t)(sim_millis() - wTryEnd) >= 0) {
+    wTrying = false;
+    if (netThere()) wConn = true;
+    else if (wAuto) wTry();                    // wie Arduino bei "AP nicht gefunden": gleich nochmal
+  }
+}
+void WiFiClass::begin(const char* s, const char*) { std::lock_guard<std::recursive_mutex> l(wifiMx); wSsid = s ? s : ""; wConn = false; wTry(); }
+int WiFiClass::status() {
+  std::lock_guard<std::recursive_mutex> l(wifiMx); wStep();
+  return wConn ? WL_CONNECTED : wTrying ? WL_DISCONNECTED : wSsid.empty() ? WL_IDLE_STATUS : WL_NO_SSID_AVAIL;
+}
+bool WiFiClass::reconnect() { std::lock_guard<std::recursive_mutex> l(wifiMx); if (wSsid.empty()) return false; wConn = false; wTry(); return true; }
+void WiFiClass::setAutoReconnect(bool on) { std::lock_guard<std::recursive_mutex> l(wifiMx); wAuto = on; }
+bool WiFiClass::getAutoReconnect() { return wAuto; }
+bool WiFiClass::disconnect(bool) { std::lock_guard<std::recursive_mutex> l(wifiMx); wConn = wTrying = false; return true; }
+bool WiFiClass::softAP(const char*, const char*) { std::lock_guard<std::recursive_mutex> l(wifiMx); wAp = true; return true; }
+bool WiFiClass::softAPdisconnect(bool) { std::lock_guard<std::recursive_mutex> l(wifiMx); wAp = false; return true; }
+uint8_t WiFiClass::softAPgetStationNum() { std::lock_guard<std::recursive_mutex> l(wifiMx); return phones(); }
 static bool bleUp = false;
 bool BLEDevice::up() { return bleUp; }
 bool BLEDevice::init(String) {

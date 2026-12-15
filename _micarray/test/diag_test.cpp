@@ -25,6 +25,7 @@ bool imuProbe(uint8_t* id, float a[3], bool* i) { *id = imuThere ? 0xD1 : 0xFF; 
 int i2cScan(uint8_t* f, int) { if (scanN) f[0] = scanAddr; return scanN; }
 static bool ledOn = false; void ledsTest() { ledOn = true; }
 bool ledsTestState(int* l, int* c) { if (!ledOn) return false; *l = 1; *c = 1; return true; }
+const char* ledsBlueMode() { return "an"; }
 uint16_t powerAdcPinMv() { return 1950; } bool imuUpsideDown() { return false; } bool imuBusUp() { return true; }
 
 static void base() {

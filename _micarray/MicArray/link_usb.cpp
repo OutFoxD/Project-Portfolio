@@ -51,7 +51,7 @@ static void handleLine(char* line) {
   else if (!strcmp(line, "GUARD_CLEAR")) { healthClear(); requestRestart("Startwächter zurückgesetzt"); }
   else if (!strcmp(line, "LEDTEST"))    { ledsTest(); if (!quiet()) out->printf("# LED-Test: jede LED rot, grün, blau, dann die Board-LED\n"); }
   else if (!strcmp(line, "DIAG")) {
-    static char txt[2600]; apiDiagText(txt, sizeof(txt));
+    static char txt[4096]; apiDiagText(txt, sizeof(txt));
     if (!quiet()) out->print(txt);
   }
   else if (!strcmp(line, "STATUS")) {

@@ -25,6 +25,8 @@ struct Settings {
   char     tz[48];
   char     adminPass[33];       // leer = Einrichtungscode
   bool     bench;               // Prüfplatz: nie schlafen, nie wegen Akku abschalten
+  uint8_t  touch;               // Touchfläche: Schwelle in % über dem Ruhewert (0 = aus)
+  bool     touchSeen;           // intern: Touchfläche wurde schon einmal berührt (taugt dann zum Wecken)
 };
 extern Settings S;
 
@@ -32,6 +34,7 @@ void        settingsLoad();
 void        settingsDefaults();              // nur Voreinstellungen (Einstellungsspeicher gesperrt)
 void        settingsSave();
 void        settingsFactoryReset();          // löscht "cfg" (Kalibrierung bleibt)
+void        settingsMarkTouchSeen();         // merkt sich nur diesen einen Wert (ohne alles neu zu schreiben)
 // Setzt einen Wert (Schlüssel wie im JSON). restart=true, wenn erst nach Neustart wirksam.
 // Gibt false zurück, wenn Schlüssel unbekannt oder Wert ungültig.
 bool        settingsSet(const char* key, const char* value, bool* restart);

@@ -19,7 +19,7 @@ void dlog(const char*, ...) {}
 bool audioDiag(AudioDiag* d) { *d = AudioDiag{}; return false; }
 bool imuProbe(uint8_t* id, float a[3], bool* i) { *id = 0xD1; a[0] = a[1] = 0; a[2] = 1; *i = false; return true; }
 int i2cScan(uint8_t* f, int) { f[0] = 0x68; return 1; }
-void ledsTest() {} bool ledsTestState(int*, int*) { return false; }
+void ledsTest() {} bool ledsTestState(int*, int*) { return false; } const char* ledsBlueMode() { return "an"; }
 uint16_t powerAdcPinMv() { return 1950; } bool imuUpsideDown() { return false; } bool imuBusUp() { return true; }
 int main() {
   healthBegin();
@@ -36,7 +36,12 @@ int main() {
   apiApplySettings("ws_url=http%3A%2F%2Fx", js, sizeof(js)); assert(strstr(js, "\"ok\":false"));
   apiApplySettings("admin_pass=123", js, sizeof(js)); assert(strstr(js, "\"ok\":false"));            // zu kurz
   apiApplySettings("wifi_pass=&admin_pass=", js, sizeof(js)); assert(strstr(js, "\"ok\":true") && !strcmp(S.wifiPass, "geheim&x"));  // leer = unverändert
+  apiApplySettings("touch=21", js, sizeof(js)); assert(strstr(js, "\"ok\":false") && S.touch == TOUCH_THRESHOLD);   // 0..20 %
+  apiApplySettings("touch=0", js, sizeof(js)); assert(strstr(js, "\"restart\":false") && S.touch == 0);       // aus, ohne Neustart
+  apiApplySettings("touch=5", js, sizeof(js)); assert(S.touch == 5);
+  settingsMarkTouchSeen(); assert(S.touchSeen);                     // gespeichert wird es im Start-Simulator geprüft
   settingsJson(js, sizeof(js)); printf("3 %s\n", js);
+  assert(strstr(js, "\"touch\":5") && !strstr(js, "tseen"));
   assert(strstr(js, "\"name\":\"Raum \\\"Donau\\\" vorne\"") && !strstr(js, "geheim"));
   char h[64], p[64]; uint16_t port; bool ssl;
   assert(parseWsUrl("wss://cloud.example.com/v1/audio", h, 64, &port, p, 64, &ssl) && ssl && port == 443 && !strcmp(h, "cloud.example.com") && !strcmp(p, "/v1/audio"));

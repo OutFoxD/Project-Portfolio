@@ -1,15 +1,17 @@
 // =====================================================================
 //  MicArray – Firmware für das 4-Mikrofon-Array (ESP32-S3-DevKitC-1 N16R8), Gehäuse v4
 //
-//  • Doppeltipp weckt das Gerät und startet sofort die Aufnahme
-//  • Einstecken von USB weckt das Gerät (Aufnahme per Doppeltipp, Web-Interface oder Befehl)
+//  • Doppeltipp oder Touchfläche (halten, bis die LEDs angehen) weckt das Gerät und startet die Aufnahme
+//  • Einstecken von USB weckt das Gerät (Aufnahme per Doppeltipp, Touch, Web-Interface oder Befehl)
 //  • Aufnahme: 4 Kanäle, 16 bit -> microSD (WAV) + WebSocket (WLAN) + BLE + USB
-//  • LEDs: blau = an (blinkt: Einrichtungs-WLAN offen) · rot pulsiert = Aufnahme · grün = Cloud
+//  • LEDs: blau = WLAN (an: verbunden, blitzt alle 2 s: sucht, blinkt: Einrichtungs-WLAN offen)
+//          rot pulsiert = Aufnahme · grün = Cloud
 //  • x min Stille UND keine Bewegung -> Aufnahme beenden, Tiefschlaf
-//  • Doppeltipp im Betrieb: Aufnahme an/aus
+//  • Doppeltipp, Touchfläche oder BOOT-Taste kurz: Aufnahme an/aus · 3 s halten: Einrichtungs-WLAN
 //  • Web-Interface: http://micarray-xxxx.local (Heimnetz) oder Einrichtungs-WLAN -> 192.168.4.1
-//    Einrichtungs-WLAN öffnet sich beim ersten Start, per USB-Befehl SETUP oder wenn das Gerät
-//    3 s auf dem Kopf liegt. Ohne WLAN geht dieselbe Seite auch über USB (einstellungen.html).
+//    Einrichtungs-WLAN: ohne eingetragenes WLAN immer, 5 min nach dem Einschalten, wenn das gespeicherte
+//    WLAN 1 min nicht erreichbar ist, per USB-Befehl SETUP, Web, 3 s auf dem Kopf oder Touch/BOOT 3 s halten.
+//    Ohne WLAN geht dieselbe Seite auch über USB (Web-Tool).
 //
 //  Hardware: config.h · Pins: pins.h · Anleitung: README.md
 // =====================================================================
@@ -31,6 +33,7 @@
 #include "api.h"
 #include "web.h"
 #include "health.h"
+#include "sensors.h"
 #include "soc/rtc_cntl_reg.h"
 
 SharedState G;
@@ -63,6 +66,13 @@ static uint32_t         setupSince   = 0;
 static uint32_t         flipSince    = 0;
 static uint8_t          lowBattCount = 0;      // Akku zu leer, so oft in Folge gemessen
 static uint32_t         lastProbeMs  = 0;
+static uint32_t         lastTempMs   = 0;
+// Einrichtungs-WLAN (siehe setupApLoop)
+static bool             setupManual  = false;  // von Hand geöffnet
+static bool             autoSuppressed = false; // von Hand geschlossen: nicht gleich wieder von selbst öffnen
+static bool             setupCloseNow = false;
+static uint32_t         bootApUntil  = 0;      // 5 min nach dem Einschalten
+static uint32_t         wifiDownSince = 0;     // gespeichertes WLAN nicht verbunden seit
 
 // ---------------------------------------------------------------------
 void dlog(const char* fmt, ...) {
@@ -151,9 +161,10 @@ static void waitWhile(bool (*busy)(), int steps) {
   for (int i = 0; i < steps && busy(); i++) { delay(20); feedLoopWDT(); }
 }
 
-// Schlafen nur, wenn das Gerät wieder aufwachen kann (Doppeltipp braucht den BMI160) – nie am Prüfplatz
-// und nie im Sicherheitsmodus. Sonst bleibt es wach.
-static bool canSleep() { return !S.bench && !healthSafeMode() && healthOk(M_IMU); }
+// Schlafen nur, wenn das Gerät wieder aufwachen kann (Doppeltipp braucht den BMI160, Touch eine schon einmal
+// berührte Fläche) – nie am Prüfplatz und nie im Sicherheitsmodus. Sonst bleibt es wach.
+static bool canWake() { return healthOk(M_IMU) || touchCanWake(); }
+static bool canSleep() { return !S.bench && !healthSafeMode() && canWake(); }
 
 static void shutdownAndSleep(const char* why) {
   dlog("# Ausschalten: %s\n", why);
@@ -171,7 +182,7 @@ static void shutdownAndSleep(const char* why) {
   if (tap && digitalRead(PIN_IMU_INT) == HIGH) imuClearLatch();
   Serial.flush();
   Serial0.flush();
-  powerDeepSleep(tap);
+  powerDeepSleep(tap, touchCanWake());
 }
 
 // Akkumessung prüfen: Nur mit brauchbarer Messung wird je wegen leerem Akku abgeschaltet.
@@ -220,13 +231,81 @@ static void logGuard() {
 
 static void logModules() {
   char line[300]; size_t n = snprintf(line, sizeof(line), "# Bauteile:");
+  bool first = true;
   for (int m = M_AUDIO; m < M_COUNT; m++) {
     const char* note = healthNote((Mod)m);
-    int w = snprintf(line + n, sizeof(line) - n, "%s %s %s%s%s%s", m == M_AUDIO ? "" : " ·", healthName((Mod)m),
-                     healthStateName(healthState((Mod)m)), note[0] ? " (" : "", note, note[0] ? ")" : "");
-    if (w > 0 && (size_t)w < sizeof(line) - n) n += w;
+    char item[140];
+    snprintf(item, sizeof(item), "%s %s %s%s%s%s", first ? "" : " ·", healthName((Mod)m),
+             healthStateName(healthState((Mod)m)), note[0] ? " (" : "", note, note[0] ? ")" : "");
+    if (n + strlen(item) > 240) { dlog("%s\n", line); n = snprintf(line, sizeof(line), "#  "); }   // dlog fasst 320 Zeichen
+    n += snprintf(line + n, sizeof(line) - n, "%s", item);
+    first = false;
   }
   dlog("%s\n", line);
+}
+
+// Zustand von Touchfläche, BOOT-Taste und Temperatur für die Diagnose (nur bei Änderung neu setzen)
+static void sensorHealth() {
+  static int lastT = -1, lastB = -1;
+  TouchView v; touchView(&v);
+  if (v.running) {                                   // nicht gestartet / gesperrt: Zustand bleibt, wie er ist
+    int code = !v.on ? 1 : !v.seen ? 2 : !v.canWake ? 3 : 4;
+    if (code != lastT) {
+      lastT = code;
+      if (code == 1) healthSet(M_TOUCH, ModState::Off, "in den Einstellungen aus");
+      else if (code == 2) healthSet(M_TOUCH, ModState::Unverified, "noch nie berührt – Kupferfläche an GPIO14?");
+      else if (code == 3) healthSet(M_TOUCH, ModState::Ok, "weckt nicht: 3-mal ohne Finger geweckt – wieder berühren");
+      else healthSet(M_TOUCH, ModState::Ok, "weckt aus dem Schlaf");
+    }
+  }
+  if (healthState(M_BOOT) == ModState::Ok || healthState(M_BOOT) == ModState::Failed) {
+    int code = bootStuck() ? 1 : 0;
+    if (code != lastB) {
+      lastB = code;
+      healthSet(M_BOOT, code ? ModState::Failed : ModState::Ok, code ? "dauernd gedrückt – zählt nicht (COM-Leitung DTR?)" : "");
+    }
+  }
+}
+
+// ---------------------------------------------------------------------
+//  Einrichtungs-WLAN. Offen ist es,
+//   • wenn noch kein WLAN eingetragen ist,
+//   • wenn es jemand öffnet (Web, USB-Befehl SETUP, 3 s auf dem Kopf, Touchfläche oder BOOT-Taste 3 s halten) –
+//     dann schließt es 15 min nach der letzten Benutzung,
+//   • von selbst: 5 min nach dem Einschalten und wenn das gespeicherte WLAN 1 min nicht erreichbar ist –
+//     dann schließt es, wenn beides vorbei ist und 2 min niemand drin war.
+//  Von Hand geschlossen bleibt es zu, bis das WLAN wieder verbunden war oder das Gerät neu startet.
+// ---------------------------------------------------------------------
+static void setupApLoop(uint32_t now) {
+  if (setupRequest >= 0) {
+    bool on = setupRequest == 1; setupRequest = -1;
+    if (on) { ledsFlash(0, 0, 255, 3); setupManual = true; setupSince = now; autoSuppressed = false; }
+    else { setupManual = false; autoSuppressed = true; setupCloseNow = true; }
+  }
+  bool cfg = wifiConfigured();
+  if (G.wifiUp) autoSuppressed = false;
+  if (G.wifiUp || !cfg || healthState(M_WIFI) != ModState::Ok) wifiDownSince = 0;
+  else if (!wifiDownSince) wifiDownSince = now ? now : 1;      // 0 heißt "verbunden"
+  bool autoBoot = bootApUntil && (int32_t)(bootApUntil - now) > 0;
+  bool autoDown = wifiDownSince && now - wifiDownSince > WIFI_FALLBACK_S * 1000UL;
+  if (!autoBoot) bootApUntil = 0;
+  if (setupManual && cfg && !G.apClients && now - setupSince > SETUP_AP_TIMEOUT_MIN * 60000UL &&
+      now - webLastRequestMs() > SETUP_AP_TIMEOUT_MIN * 60000UL) {
+    setupManual = false;
+    dlog("# Einrichtungs-WLAN: %d min nicht benutzt\n", SETUP_AP_TIMEOUT_MIN);
+  }
+  bool want = !cfg || setupManual || (!autoSuppressed && (autoBoot || autoDown));
+  bool idle = !G.apClients && now - webLastRequestMs() > SETUP_AUTO_IDLE_S * 1000UL;
+  if (want && !G.setupMode) {
+    G.setupMode = true;
+    if (!setupManual)
+      dlog("# Einrichtungs-WLAN auf (%s)\n", !cfg ? "kein WLAN eingetragen" : autoBoot ? "nach dem Einschalten" :
+           "gespeichertes WLAN nicht erreichbar");
+  } else if (!want && G.setupMode && (setupCloseNow || idle)) {
+    G.setupMode = false;
+    if (!setupCloseNow) dlog("# Einrichtungs-WLAN zu (%s, niemand drin)\n", G.wifiUp ? "WLAN verbunden" : "Zeit um");
+  }
+  setupCloseNow = false;
 }
 
 // ---------------------------------------------------------------------
@@ -259,6 +338,39 @@ void setup() {
   } else settingsDefaults();
   feedLoopWDT();
 
+  // Touchfläche gleich zu Beginn: nach dem Wecken per Touch muss der Finger noch aufliegen, sonst war es Störung
+  if (healthMayStart(M_TOUCH)) {
+    healthEnter(M_TOUCH);
+    bool ok = touchBegin();
+    healthLeave(M_TOUCH, ok ? ModState::Unverified : ModState::Failed, ok ? "" : "Touch-Peripherie liefert keine Werte");
+  }
+  if (reason == WakeReason::Touch) {
+    if (touchConfirmWake()) dlog("# Per Touch geweckt\n");
+    else {
+      bool again = touchFalseWakes() < TOUCH_FALSE_WAKES;
+      dlog("# Touch hat ohne Finger geweckt (%u-mal in Folge)%s\n", (unsigned)touchFalseWakes(),
+           again ? " – schlafe weiter" : " – Touch weckt nicht mehr, bis die Fläche wieder berührt wird");
+      Serial0.flush();
+      if (again || powerSleptWithTap()) powerQuickSleep();   // sonst gäbe es keine Weckquelle mehr: wach bleiben
+      reason = WakeReason::Other;                            // keine Aufnahme starten
+    }
+  }
+  if (healthMayStart(M_BOOT)) {
+    healthEnter(M_BOOT);
+    bool ok = bootBegin();
+    healthLeave(M_BOOT, ok ? ModState::Ok : ModState::Failed, ok ? "" : "beim Start gedrückt – zählt erst nach dem Loslassen");
+  }
+  if (healthMayStart(M_TEMP)) {
+    healthEnter(M_TEMP);
+    float c = NAN;
+    bool ok = tempBegin(&c);
+    G.chipTempC = c;
+    char n[24]; snprintf(n, sizeof(n), "%.0f °C", c);
+    healthLeave(M_TEMP, ok ? ModState::Ok : ModState::Failed, ok ? n : "Sensor liefert nichts");
+  }
+  sensorHealth();
+  feedLoopWDT();
+
   G.vbus = powerVbus();
   probeBattery();
   if (battEmpty()) {
@@ -270,7 +382,7 @@ void setup() {
       dlog("# Akku leer (%u mV) – schlafe bis zum Einstecken des Ladegeräts. Prüfplatz ohne Akku: Einstellung „Prüfplatz“.\n",
            (unsigned)G.battMv);
       Serial0.flush();
-      powerDeepSleep(false);
+      powerDeepSleep(false, false);
     }
   }
   G.usbHost = powerUsbHost();
@@ -294,7 +406,9 @@ void setup() {
   }
   feedLoopWDT();
 
-  if (!wifiConfigured()) { G.setupMode = true; setupSince = millis(); }   // erster Start: Einrichtungs-WLAN
+  // Einrichtungs-WLAN gleich mit dem Funk starten: ohne eingetragenes WLAN und 5 min nach dem Einschalten
+  if (reason == WakeReason::PowerOn) bootApUntil = (millis() + SETUP_BOOT_MIN * 60000UL) | 1;
+  if (!wifiConfigured() || bootApUntil) { G.setupMode = true; setupSince = millis(); }
   if (healthMayStart(M_AUDIO)) {
     healthEnter(M_AUDIO);
     calibBegin();
@@ -326,11 +440,12 @@ void setup() {
        healthSafeMode() ? " – SICHERHEITSMODUS" : "");
   logModules();
   if (!canSleep())
-    dlog("# Schlafen aus: %s\n", S.bench ? "Prüfplatz" : healthSafeMode() ? "Sicherheitsmodus" : "ohne BMI160 ließe es sich nicht wecken");
+    dlog("# Schlafen aus: %s\n", S.bench ? "Prüfplatz" : healthSafeMode() ? "Sicherheitsmodus" :
+         "ohne BMI160 und ohne (schon einmal berührte) Touchfläche ließe es sich nicht wecken");
   if (!healthSafeMode())
     dlog("# Einrichtung: WLAN \"%s\", Code %s  ·  Web: http://%s.local (Benutzer admin)\n", deviceId(), setupCode(), hostName());
   dlog("# Befehle: HILFE · Selbsttest: DIAG\n");
-  if (reason == WakeReason::DoubleTap) startRecording();
+  if (reason == WakeReason::DoubleTap || reason == WakeReason::Touch) startRecording();
   if (reason == WakeReason::UsbPlugged && S.recOnUsb) startRecording();
 }
 
@@ -347,6 +462,21 @@ void loop() {
     if (G.recording) stopRecording(); else startRecording();
   }
 
+  // Touchfläche und BOOT-Taste: kurz = Aufnahme an/aus, 3 s halten = Einrichtungs-WLAN
+  ButtonEvents be = sensorsPoll(now);
+  const Press pr[2] = {be.touch, be.boot};
+  for (int i = 0; i < 2; i++) {
+    if (pr[i] == Press::None) continue;
+    noteActivity();
+    const char* who = i ? "BOOT-Taste" : "Touchfläche";
+    if (pr[i] == Press::Tap && now - wakeMs > TAP_GUARD_MS) {
+      dlog("# %s: Aufnahme %s\n", who, G.recording ? "aus" : "an");
+      if (G.recording) stopRecording(); else startRecording();
+    }
+    if (pr[i] == Press::Hold) requestSetupMode(true, i ? "BOOT-Taste gehalten" : "Touchfläche gehalten");
+  }
+  sensorHealth();
+
   // Kein Klatscher? Nach CAL_TIMEOUT_S die gespeicherte Kalibrierung nehmen (falls vorhanden)
   if (G.recording && !G.calibrated && CAL_TIMEOUT_S > 0 && calWaitMs &&
       now - calWaitMs > (uint32_t)CAL_TIMEOUT_S * 1000UL) {
@@ -359,19 +489,13 @@ void loop() {
   if (recRequest >= 0) { if (recRequest) startRecording(); else stopRecording(); recRequest = -1; }
   if (sleepRequest) {
     sleepRequest = false;
-    if (healthOk(M_IMU) || G.vbus) shutdownAndSleep("Befehl");
-    else dlog("# Schlafen abgelehnt: ohne BMI160 und ohne Ladegerät ließe sich das Gerät nicht wecken\n");
+    if (canWake() || G.vbus) shutdownAndSleep("Befehl");
+    else dlog("# Schlafen abgelehnt: ohne BMI160, Touchfläche und Ladegerät ließe sich das Gerät nicht wecken\n");
   }
   if (recalRequest) {
     recalRequest = false;
     G.calibrated = false;                        // rote LED pulsiert wieder
     if (G.recording) { audioArmCalibration(true); calWaitMs = now; }
-  }
-  if (setupRequest >= 0) {
-    bool on = setupRequest == 1; setupRequest = -1;
-    if (on && !G.setupMode) { setupSince = now; ledsFlash(0, 0, 255, 3); }
-    if (!on && !wifiConfigured()) on = true;     // ohne WLAN-Daten bleibt es offen
-    G.setupMode = on;
   }
   if (restartAt && (int32_t)(now - restartAt) > 0) {
     restartAt = 0;
@@ -394,10 +518,21 @@ void loop() {
     if (!flipSince) flipSince = now;
     else if (now - flipSince > SETUP_FLIP_S * 1000UL && !G.setupMode) requestSetupMode(true, "auf den Kopf gelegt");
   } else flipSince = 0;
-  // Einrichtungs-WLAN schließt sich, wenn es niemand benutzt (nur wenn ein WLAN eingetragen ist)
-  if (G.setupMode && wifiConfigured() &&
-      now - setupSince > SETUP_AP_TIMEOUT_MIN * 60000UL && now - webLastRequestMs() > SETUP_AP_TIMEOUT_MIN * 60000UL)
-    requestSetupMode(false, "Zeit abgelaufen");
+  setupApLoop(now);
+
+  // Chip-Temperatur alle 5 s
+  if (healthOk(M_TEMP) && now - lastTempMs > 5000) {
+    lastTempMs = now;
+    static bool hot = false;
+    float c = chipTempC();
+    if (!isnan(c)) {
+      G.chipTempC = c;
+      char n[24]; snprintf(n, sizeof(n), "%.0f °C", c);
+      healthSet(M_TEMP, ModState::Ok, n);
+      if (!hot && c >= TEMP_WARN_C) { hot = true; dlog("# Chip sehr warm: %.0f °C\n", c); }
+      if (hot && c < TEMP_WARN_C - 5) hot = false;
+    }
+  }
 
   // Ladegerät / USB / Akku
   bool vbus = powerVbus(), host = powerUsbHost();

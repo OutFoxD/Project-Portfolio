@@ -11,6 +11,7 @@
 #include "pins.h"
 #include "health.h"
 #include "link_ws.h"
+#include "sensors.h"
 #include <WiFi.h>
 #include <esp_system.h>
 
@@ -50,7 +51,7 @@ size_t apiStatus(char* out, size_t len) {
     G.calTilt, G.noiseDbfs,
     tf(G.cloud), tf(S.wsEnable), url,
     tf(G.wifiUp), ssid, rssi, ip, hostName(),
-    tf(G.setupMode), deviceId(), tf(BLE_ENABLE && S.bleEnable), tf(G.bleLinked), tf(G.usbStream),
+    tf(G.apUp), deviceId(), tf(BLE_ENABLE && S.bleEnable), tf(G.bleLinked), tf(G.usbStream),
     tf(G.sdOk), tf(S.sdEnable), tf(SD_ENABLE), (unsigned long)storageFreeMb(), (unsigned long)storageTotalMb());
 }
 
@@ -203,6 +204,16 @@ static bool micDelivers(const char* st) {
   return strcmp(st, "aus") && strcmp(st, "keine Daten") && strcmp(st, "kein Takt") && strcmp(st, "stumm") && strcmp(st, "klemmt");
 }
 
+// WLAN in einem Satz: verbunden / sucht / Einrichtungs-WLAN
+static const char* wifiText(char* b, size_t n) {
+  const char* ap = G.apUp ? (G.apClients ? " · Einrichtungs-WLAN offen, jemand drin" : " · Einrichtungs-WLAN offen") : "";
+  if (G.wifiUp) snprintf(b, n, "verbunden mit „%s“%s", S.wifiSsid, ap);
+  else if (!healthOk(M_WIFI)) snprintf(b, n, "%s", healthStateName(healthState(M_WIFI)));
+  else if (G.wifiSearching) snprintf(b, n, "sucht „%s“%s", S.wifiSsid, ap);
+  else snprintf(b, n, "%s", !G.apUp ? "aus" : G.apClients ? "Einrichtungs-WLAN offen, jemand drin" : "Einrichtungs-WLAN offen");
+  return b;
+}
+
 static void diagEvaluate(DiagView& v, bool imuOk, uint8_t imuId, const uint8_t* i2c, int ni2c, bool scanned) {
   v.have = audioDiag(&v.a);
   v.age = v.have ? millis() - v.a.ms : 0;
@@ -265,6 +276,14 @@ static void diagEvaluate(DiagView& v, bool imuOk, uint8_t imuId, const uint8_t* 
   if (healthState(M_BATT) == ModState::Missing && !strcmp(healthNote(M_BATT), "Messleitung GPIO1 offen"))
     hint(v, "Akkumessung: GPIO1 hängt offen (Teiler R4/R5 fehlt?) – das Gerät schaltet deshalb nie wegen leerem Akku ab.");
   if (healthState(M_BATT) == ModState::Failed) hint(v, "Akkumessung %s – das Gerät schaltet deshalb nie wegen leerem Akku ab.", healthNote(M_BATT));
+  TouchView tv; touchView(&tv);
+  if (tv.running && tv.on && tv.seen && !tv.canWake)
+    hint(v, "Touchfläche hat %d-mal ohne Finger geweckt und weckt deshalb nicht mehr – einmal berühren schaltet es wieder ein. Öfter? Schwelle erhöhen.", TOUCH_FALSE_WAKES);
+  if (tv.lastStuckMs && millis() - tv.lastStuckMs < 600000UL)
+    hint(v, "Touchfläche war über 20 s dauernd „berührt“ (Wasser, Metall auf dem Deckel?) – Ruhewert neu gesetzt.");
+  if (healthState(M_BOOT) == ModState::Failed) hint(v, "BOOT-Taste (GPIO0) %s.", healthNote(M_BOOT));
+  if (!isnan(G.chipTempC) && G.chipTempC >= TEMP_WARN_C)
+    hint(v, "Chip sehr warm (%.0f °C): Sonne, Heizung, Laden im geschlossenen Gehäuse?", G.chipTempC);
   if (!imuOk && imuBusUp()) {
     bool at69 = false;
     for (int i = 0; i < ni2c; i++) if (i2c[i] == 0x69) at69 = true;
@@ -345,16 +364,26 @@ size_t apiDiag(char* out, size_t len, bool full) {
   int tl, tc; bool lt = ledsTestState(&tl, &tc);
   static const char* const LN[] = {"LED 1 (ON, links)", "LED 2 (REC, Mitte)", "LED 3 (CLOUD, rechts)", "Board-LED"};
   static const char* const CN[] = {"rot", "grün", "blau"};
-  add("\"led_test\":{\"active\":%s,\"led\":\"%s\",\"color\":\"%s\"},", tf(lt), lt ? LN[tl < 4 ? tl : 3] : "", lt ? CN[tc] : "");
+  add("\"led_test\":{\"active\":%s,\"led\":\"%s\",\"color\":\"%s\"},\"led_blue\":\"%s\",", tf(lt), lt ? LN[tl < 4 ? tl : 3] : "",
+      lt ? CN[tc] : "", ledsBlueMode());
   uint16_t pin = adcUsable() ? powerAdcPinMv() : 0;
   add("\"power\":{\"batt_mv\":%u,\"adc_pin_mv\":%u,\"chg_pin\":%d,\"usb_host\":%s,\"bench\":%s},",
       (unsigned)G.battMv, (unsigned)pin, digitalRead(PIN_VBUS_DET), tf(G.usbHost), tf(S.bench));
+  {
+    TouchView tv; touchView(&tv);
+    add("\"sensors\":{\"touch\":{\"running\":%s,\"on\":%s,\"pressed\":%s,\"seen\":%s,\"wake\":%s,\"raw\":%lu,\"base\":%lu,"
+        "\"delta_pct\":%.1f,\"thr_pct\":%u,\"pin\":%d},\"boot\":{\"pressed\":%s,\"stuck\":%s},\"temp_c\":%s},",
+        tf(tv.running), tf(tv.on), tf(tv.pressed), tf(tv.seen), tf(tv.canWake), (unsigned long)tv.raw, (unsigned long)tv.base,
+        tv.deltaPct, (unsigned)S.touch, PIN_TOUCH, tf(bootPressed()), tf(bootStuck()),
+        isnan(G.chipTempC) ? "null" : String(G.chipTempC, 1).c_str());
+  }
+  char wt[120], wj[160]; jstr(wj, sizeof(wj), wifiText(wt, sizeof(wt)));
   add("\"sys\":{\"chip\":\"%s\",\"rev\":%d,\"mhz\":%lu,\"flash_mb\":%lu,\"psram_kb\":%lu,\"psram_free_kb\":%lu,\"heap_free_kb\":%lu,\"heap_min_kb\":%lu,"
-      "\"wifi\":\"%s\",\"rssi\":%d,\"ble\":%s},",
+      "\"wifi\":%s,\"ap\":%s,\"ap_clients\":%u,\"rssi\":%d,\"ble\":%s},",
       ESP.getChipModel(), (int)ESP.getChipRevision(), (unsigned long)ESP.getCpuFreqMHz(), (unsigned long)(ESP.getFlashChipSize() >> 20),
       (unsigned long)(ESP.getPsramSize() >> 10), (unsigned long)(ESP.getFreePsram() >> 10),
       (unsigned long)(ESP.getFreeHeap() >> 10), (unsigned long)(ESP.getMinFreeHeap() >> 10),
-      G.wifiUp ? "verbunden" : !healthOk(M_WIFI) ? healthStateName(healthState(M_WIFI)) : (G.setupMode ? "Einrichtungs-WLAN" : "aus"),
+      wj, tf(G.apUp), (unsigned)G.apClients,
       G.wifiUp ? (int)WiFi.RSSI() : 0,
       healthState(M_BLE) == ModState::Ok ? "\"an\"" : healthState(M_BLE) == ModState::Failed ? "\"Start fehlgeschlagen\"" :
       healthState(M_BLE) == ModState::Blocked ? "\"gesperrt\"" : "\"aus\"");
@@ -366,6 +395,7 @@ size_t apiDiag(char* out, size_t len, bool full) {
 }
 
 size_t apiDiagText(char* out, size_t len) {
+  char wt[120];
   uint8_t id; float acc[3]; bool intPin;
   bool imuOk = imuProbe(&id, acc, &intPin);
   uint8_t i2c[16]; int ni2c = i2cScan(i2c, 16);
@@ -384,7 +414,9 @@ size_t apiDiagText(char* out, size_t len) {
   for (int m = 0; m < M_COUNT; m++) {
     const char* state; const char* note; char sum[56];
     modView((Mod)m, v, &state, &note, sum, sizeof(sum));
-    add("# %-21s %-9s %s\n", healthName((Mod)m), state, note);
+    const char* nm = healthName((Mod)m);
+    int chars = 0; for (const char* p = nm; *p; p++) if ((*p & 0xC0) != 0x80) chars++;   // UTF-8: Zeichen, nicht Bytes
+    add("# %s%*s %-9s %s\n", nm, chars < 21 ? 21 - chars : 0, "", state, note);
   }
   for (int b = 0; b < 2; b++)
     add("# I2S%d: %s  (%lu Blöcke, %lu Zeitüberschreitungen)\n", b, v.busOk[b] ? "läuft" : "FEHLER",
@@ -394,6 +426,14 @@ size_t apiDiagText(char* out, size_t len) {
         c + 1, (int)micAngleDeg(c), micBus[c], micSlot[c] ? "R" : "L", DATA_PIN[micBus[c]], v.state[c],
         v.a.rmsDb[c], v.a.peakDb[c], v.a.dc[c], v.a.zeroFrac[c] * 100);
   add("# BMI160: %s (ID 0x%02X)  x %.2f  y %.2f  z %.2f g  INT1 %d\n", imuOk ? "gefunden" : imuBusUp() ? "FEHLT" : "nicht gestartet", id, acc[0], acc[1], acc[2], intPin ? 1 : 0);
+  {
+    TouchView tv; touchView(&tv);
+    add("# Touchfläche (GPIO%d): %s  Wert %lu  Ruhewert %lu  Änderung %+.1f %% (Schwelle %u %%)%s\n", PIN_TOUCH,
+        !tv.running ? "läuft nicht" : !tv.on ? "aus" : tv.pressed ? "BERÜHRT" : "frei", (unsigned long)tv.raw, (unsigned long)tv.base,
+        tv.deltaPct, (unsigned)S.touch, tv.canWake ? "  weckt" : tv.seen ? "" : "  noch nie berührt");
+    add("# BOOT-Taste: %s   Chip-Temperatur: %s\n", bootStuck() ? "klemmt" : bootPressed() ? "GEDRÜCKT" : "frei",
+        isnan(G.chipTempC) ? "–" : (String(G.chipTempC, 0) + " °C").c_str());
+  }
   add("# I2C:");
   if (!ni2c) add(" nichts");
   for (int i = 0; i < ni2c; i++) add(" 0x%02X", i2c[i]);
@@ -401,8 +441,7 @@ size_t apiDiagText(char* out, size_t len) {
       (unsigned)G.battMv, (unsigned)(adcUsable() ? powerAdcPinMv() : 0), digitalRead(PIN_VBUS_DET), (int)G.usbHost);
   add("# %s rev %d, PSRAM %lu kB (%lu frei), Heap %lu kB frei, WLAN %s, Bluetooth %s\n", ESP.getChipModel(), (int)ESP.getChipRevision(),
       (unsigned long)(ESP.getPsramSize() >> 10), (unsigned long)(ESP.getFreePsram() >> 10), (unsigned long)(ESP.getFreeHeap() >> 10),
-      G.wifiUp ? "verbunden" : (G.setupMode ? "Einrichtungs-WLAN" : "aus"),
-      healthStateName(healthState(M_BLE)));
+      wifiText(wt, sizeof(wt)), healthStateName(healthState(M_BLE)));
   for (int i = 0; i < v.nh; i++) add("# Hinweis: %s\n", v.hints[i]);
   if (!v.nh) add("# Keine Auffälligkeiten.\n");
   add("# LED-Test: Befehl LEDTEST\n");

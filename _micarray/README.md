@@ -22,6 +22,10 @@ gestellt. Zweige `micarray-*` laufen genauso, veröffentlichen aber nichts.
   erkennt die Firmware über USB selbst.
 - **BMI160 im Deckel**, Litzen direkt anlöten: dort spürt er Fingertipps stärker als Stöße über den Tisch.
   `IMU_IN_LID 1` in `config.h` (Standard) dreht die z-Achse für „auf den Kopf legen“.
+- **Touchfläche (optional, ab 2.4):** ein Stück Kupferfolie (etwa 20 × 20 mm) innen unter den Deckel kleben, eine
+  Litze an **GPIO 14**. Kein Bauteil, kein Widerstand – der ESP misst die Kapazität durch den Kunststoff. Sie bedient
+  sich wie die BOOT-Taste (siehe unten) und weckt aus dem Tiefschlaf, auch ohne BMI160. Wie stark sich der Wert
+  beim Berühren ändert, zeigt die Diagnose; die Schwelle (Standard 3 %) steht unter *Einstellungen → Bedienung*.
 
 ## Verdrahtung der Mikrofone (neu: 4 Stück, übers Kreuz)
 
@@ -46,16 +50,20 @@ Im Audio sind die Kanäle trotzdem Mic 1, 2, 3, 4 in dieser Reihenfolge.
 | **Doppeltipp** auf das Gehäuse (Gerät schläft) | wacht auf, **startet sofort die Aufnahme** |
 | **Ladegerät einstecken** (untere Buchse, Gerät schläft) | wacht auf, ist bereit (Aufnahme per Doppeltipp, Web-Interface oder Befehl) |
 | Rechner an der oberen Buchse (Gerät schläft) | weckt nicht – kurz doppeltippen, dann meldet es sich am Rechner an |
-| Doppeltipp im Betrieb | Aufnahme an/aus |
-| **Gerät 3 s auf den Kopf legen** | Einrichtungs-WLAN öffnet sich (blaue LED blinkt) |
+| **Touchfläche berühren und halten**, bis die LEDs angehen (Gerät schläft) | wacht auf, **startet sofort die Aufnahme** (nur wenn die Fläche schon einmal berührt wurde – sonst weiß das Gerät nicht, dass sie angeschlossen ist) |
+| Doppeltipp, Touchfläche oder BOOT-Taste kurz (im Betrieb) | Aufnahme an/aus |
+| **Gerät 3 s auf den Kopf legen**, Touchfläche oder BOOT-Taste **3 s halten** | Einrichtungs-WLAN öffnet sich (blaue LED blinkt) |
+| Einschalten (Akku anstecken, RESET) | Einrichtungs-WLAN ist 5 min offen |
+| Gespeichertes WLAN 1 min nicht erreichbar | Einrichtungs-WLAN öffnet sich von selbst; das gespeicherte WLAN wird dann nur alle 30 s gesucht und nie, solange ein Handy im Einrichtungs-WLAN ist (sonst bricht dessen Verbindung ab) |
 | **x min Stille und keine Bewegung** (Standard 5, im Web-Interface einstellbar) | Aufnahme sauber abschließen → Tiefschlaf |
 | Akku unter 3,45 V (ohne Ladegerät/Rechner, 3 Messungen in Folge) | Aufnahme abschließen → Tiefschlaf (nur mit brauchbarer Akkumessung, nie im Modus *Prüfplatz*) |
-| Ein Bauteil fehlt oder versagt | das Gerät läuft ohne es weiter; die Diagnose sagt, was fehlt. Ohne BMI160 schläft es nie ein (ließe sich nicht wecken) |
+| Ein Bauteil fehlt oder versagt | das Gerät läuft ohne es weiter; die Diagnose sagt, was fehlt. Ohne BMI160 und ohne (schon einmal berührte) Touchfläche schläft es nie ein (ließe sich nicht wecken) |
+| Touchfläche weckt 3-mal in Folge ohne Finger (Feuchte, Störung) | sie weckt nicht mehr, bis sie wieder berührt wird – keine Schleife aus Wecken und Schlafen |
 | Absturz beim Start eines Bauteils | beim nächsten Start wird dieses Bauteil übersprungen (**Startwächter**, siehe unten) |
 
-**LEDs** (von links, Beschriftung ON · REC · CLOUD): **blau** = Gerät an (**blinkt**: Einrichtungs-WLAN offen) · **rot pulsiert** = Aufnahme läuft, wartet auf den Kalibrier-Klatscher · **rot dauerhaft** = Aufnahme läuft, kalibriert · **grün** = Verbindung zum Server (Cloud). **Gerät finden** im Web-Interface lässt alle LEDs weiß blinken.
+**LEDs** (von links, Beschriftung ON · REC · CLOUD): **blau** = WLAN: **an** = verbunden · **blitzt alle 2 s** = sucht das gespeicherte WLAN · **blinkt** = Einrichtungs-WLAN offen · **schwach** = ohne WLAN (Gerät läuft) · **rot pulsiert** = Aufnahme läuft, wartet auf den Kalibrier-Klatscher · **rot dauerhaft** = Aufnahme läuft, kalibriert · **grün** = Verbindung zum Server (Cloud). **Gerät finden** im Web-Interface lässt alle LEDs weiß blinken.
 
-**Eingebaute RGB-LED des ESP-Boards** (zum Prototyping): zeigt dieselben drei Zustände gemischt auf einer LED – **Rot** = Aufnahme, **Grün** = Cloud, **Blau** = an (an + Cloud = türkis, an + Aufnahme = violett, alles = weiß). An/aus und Helligkeit im Web-Interface. Pin 48 (DevKitC-1 v1.0 und Nachbauten mit 2× USB-C), beim DevKitC-1 v1.1 in `pins.h` auf 38 ändern. Bleibt sie dunkel: Lötbrücke **„RGB“** auf dem Board schließen.
+**Eingebaute RGB-LED des ESP-Boards** (zum Prototyping): zeigt dieselben drei Zustände gemischt auf einer LED – **Rot** = Aufnahme, **Grün** = Cloud, **Blau** = WLAN wie oben (Blau + Grün = türkis, Blau + Rot = violett, alles = weiß). An/aus und Helligkeit im Web-Interface. Pin 48 (DevKitC-1 v1.0 und Nachbauten mit 2× USB-C), beim DevKitC-1 v1.1 in `pins.h` auf 38 ändern. Bleibt sie dunkel: Lötbrücke **„RGB“** auf dem Board schließen.
 
 **Aufnahme** (4 Kanäle, 16 bit, 16 kHz), gleichzeitig an alle verfügbaren Ziele:
 
@@ -75,7 +83,7 @@ Dazu: Status (Akku, Pegel, Verbindungen, Kalibrierung), Aufnahme starten/stoppen
 
 0. **Web-Tool im Browser** (empfohlen zum Flashen und Einrichten): eine Webseite auf GitHub Pages, die über das USB-Kabel mit dem Gerät spricht – Firmware installieren, Diagnose und alle Einstellungen, ohne Treiber, ohne Arduino IDE, ohne Python. Chrome, Edge oder Brave – am Computer (Web Serial) und auf Android-Handys (WebUSB, USB-C-Kabel), mit demselben Ablauf; ein bekanntes Gerät verbindet sich von selbst, beim Installieren bleibt der Bildschirm an. Nicht auf iPhone/iPad. Einrichtung siehe `webtool/LIESMICH.md`.
 
-1. **Erster Start / Einrichtungs-WLAN**: Ist kein WLAN eingetragen, öffnet das Gerät ein eigenes WLAN **„MicArray-XXXX“**. Passwort ist der 8-stellige **Einrichtungscode** (aus der Chip-Kennung, steht auf dem Etikett, im seriellen Monitor und per USB-Befehl `CODE`). Handy verbinden → die Seite öffnet sich von selbst (sonst `http://192.168.4.1`). WLAN und Server eintragen, speichern, fertig. Später wieder öffnen: **Gerät 3 s auf den Kopf legen**, USB-Befehl `SETUP` oder Knopf im Web-Interface. Es schließt sich nach 15 min ohne Zugriff.
+1. **Erster Start / Einrichtungs-WLAN**: Ist kein WLAN eingetragen, öffnet das Gerät ein eigenes WLAN **„MicArray-XXXX“**. Passwort ist der 8-stellige **Einrichtungscode** (aus der Chip-Kennung, steht auf dem Etikett, im seriellen Monitor und per USB-Befehl `CODE`). Handy verbinden → die Seite öffnet sich von selbst (sonst `http://192.168.4.1`). WLAN und Server eintragen, speichern, fertig. Danach öffnet es sich von selbst **5 min nach dem Einschalten** und wenn das gespeicherte WLAN **1 min nicht erreichbar** ist. Von Hand: **Gerät 3 s auf den Kopf legen**, **Touchfläche oder BOOT-Taste 3 s halten**, USB-Befehl `SETUP` oder Knopf im Web-Interface. Von Hand geöffnet schließt es sich nach 15 min ohne Zugriff, von selbst geöffnet, sobald es nicht mehr nötig ist und 2 min niemand drin war.
 2. **Im WLAN**: `http://micarray-xxxx.local` (die Adresse steht im Status; Android-Browser finden `.local` nicht immer, dann die IP nehmen). Benutzer **admin**, Passwort = Einrichtungscode, bis du ein eigenes setzt.
 3. **Über USB, ohne WLAN**: `python empfaenger/einstellungen.py` startet die Seite auf `http://localhost:8088`, dann **„Mit Gerät verbinden“** und den USB-Port wählen. Funktioniert in **Chrome, Edge und Brave** am Computer und auf Android (nicht Safari/Firefox, nicht iPhone). Kein Passwort – wer das Kabel steckt, darf einstellen. Aufnahmen herunterladen und Firmware-Update gehen nur über WLAN.
 
@@ -187,7 +195,7 @@ Der Server kann `{"cmd":"start"}`, `{"cmd":"stop"}`, `{"cmd":"sleep"}`, `{"cmd":
 
 **USB** (Textzeilen, an der USB-Buchse des ESP **und ab 2.2 auch an der COM-Buchse**, 115200 Baud): `STREAM ON`, `STREAM OFF` (Audio-Strom nur an der USB-Buchse), `REC ON`, `REC OFF`, `SLEEP`, `RESTART`, `STATUS`, `SETUP`, `CODE`, `GET`, `SET <schlüssel> <wert>`, `BOOTLOADER` (Neustart in den Flash-Modus), `DIAG` (Selbsttest als Text), `LEDTEST`, `GUARD_CLEAR` (gesperrte Bauteile freigeben, Neustart), `HILFE`; für die Einstellungsseite `@status`, `@info`, `@settings`, `@set k=v&…`, `@cmd <befehl>`, `@scan`, `@diag [full]` → Antwort `@<tag> <json>`. Im WLAN: `GET /api/diag[?full=1]`.
 
-**Selbsttest (Tab „Diagnose“ bzw. `DIAG`):** Zustand jedes Bauteils (ok / fehlt / Fehler / gesperrt / aus, mit Grund), Startwächter (letzter Absturz, gesperrte Bauteile, Sicherheitsmodus), Firmware-Kennung, Pegel jedes Mics live (Balken), Zustand je Mic (ok / stumm / klemmt / übersteuert / sehr leise / unplausibel / kein Takt), beide I2S-Busse, BMI160 mit Beschleunigung, I²C-Bus, LED-Test (jede LED rot/grün/blau, dann die Board-LED), Akku-/Ladegerät-Pins, PSRAM, Speicher, Grund des letzten Starts – und Hinweise, was zu prüfen ist (z. B. „Mic 3 liefert nur Nullen, Mic 1 am selben Datenpin läuft: L/R von Mic 3 muss an 3V3“). Fehlt der Takt an I2S1 (Drahtbrücken GPIO4↔15, 5↔16), läuft die Aufnahme mit Mic 1/3 weiter.
+**Selbsttest (Tab „Diagnose“ bzw. `DIAG`):** Zustand jedes Bauteils (ok / fehlt / Fehler / gesperrt / aus, mit Grund), Startwächter (letzter Absturz, gesperrte Bauteile, Sicherheitsmodus), Firmware-Kennung, Pegel jedes Mics live (Balken), Zustand je Mic (ok / stumm / klemmt / übersteuert / sehr leise / unplausibel / kein Takt), beide I2S-Busse, BMI160 mit Beschleunigung, I²C-Bus, Touchfläche (Wert, Ruhewert, Änderung in %), BOOT-Taste, Chip-Temperatur, was die blaue LED gerade zeigt, LED-Test (jede LED rot/grün/blau, dann die Board-LED), Akku-/Ladegerät-Pins, PSRAM, Speicher, Grund des letzten Starts – und Hinweise, was zu prüfen ist (z. B. „Mic 3 liefert nur Nullen, Mic 1 am selben Datenpin läuft: L/R von Mic 3 muss an 3V3“). Fehlt der Takt an I2S1 (Drahtbrücken GPIO4↔15, 5↔16), läuft die Aufnahme mit Mic 1/3 weiter.
 
 **BLE**: Service `8e7f0001-4d41-4b45-9b51-4d4943415252` · Audio `…0002` (notify) · Befehl `…0003` (write: `REC ON`, `REC OFF`, `SLEEP`, `STATUS`) · Status `…0004` (read/notify, JSON). Der ESP32-S3 kann nur Bluetooth LE, kein klassisches Bluetooth-Audio.
 

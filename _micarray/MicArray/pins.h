@@ -29,3 +29,7 @@
 // Strom
 #define PIN_VBAT_ADC      1    // Akku/2
 #define PIN_VBUS_DET      2    // Ladebuchse (TP4056 IN+)/2 -> HIGH wenn das Ladegerät steckt (RTC-GPIO, weckt)
+
+// Eingebaute Sensoren des ESP32-S3 (optional – fehlt etwas, läuft das Gerät ohne)
+#define PIN_TOUCH         14   // Touch-Kanal 14: Kupferfolie innen unter dem Deckel, ein Draht hierher (weckt)
+#define PIN_BOOT          0    // BOOT-Taste auf dem Board (Pull-up auf dem Board, gedrückt = LOW)
