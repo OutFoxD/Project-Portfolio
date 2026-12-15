@@ -86,7 +86,7 @@ jobs:
       - name: Diagnostics samples from the boot simulation (the browser test shows them)
         run: |
           sh _micarray/test/hostsim/build.sh
-          python3 _micarray/test/hostsim/run.py ble_absturz_beim_start,absturz_zur_laufzeit_wird_sicherheitsmodus
+          python3 _micarray/test/hostsim/run.py ble_absturz_beim_start,absturz_zur_laufzeit_wird_sicherheitsmodus,wlan_verbindungsinfo
 
       - name: Web tool in Chrome – connect, install over the same port, check the version
         run: python3 _micarray/test/webserial/run.py
