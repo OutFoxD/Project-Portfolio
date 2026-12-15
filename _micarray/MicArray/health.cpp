@@ -101,9 +101,13 @@ bool healthMayStart(Mod m) {
   return true;
 }
 
+// Module starten auch in eigenen Tasks (WLAN-Funk, Kurzaufnahmen): die Bitmaske nur gesperrt ändern
+static portMUX_TYPE gmMux = portMUX_INITIALIZER_UNLOCKED;
+uint16_t healthStarting() { return gm.inProgress; }
+
 void healthEnter(Mod m) {
   if (m >= M_COUNT) return;
-  gm.inProgress |= (1u << m); save();
+  portENTER_CRITICAL(&gmMux); gm.inProgress |= (1u << m); save(); portEXIT_CRITICAL(&gmMux);
   uint32_t t = millis(); enterMs[m] = t ? t : 1;
   hangMs[m] = HANG_MS;
   healthSet(m, ModState::Starting);
@@ -113,7 +117,7 @@ void healthAllowLongStart(Mod m, uint32_t ms) { if (m < M_COUNT) hangMs[m] = ms;
 
 void healthLeave(Mod m, ModState s, const char* n) {
   if (m >= M_COUNT) return;
-  gm.inProgress &= ~(1u << m); save();
+  portENTER_CRITICAL(&gmMux); gm.inProgress &= ~(1u << m); save(); portEXIT_CRITICAL(&gmMux);
   enterMs[m] = 0;
   healthSet(m, s, n);
 }

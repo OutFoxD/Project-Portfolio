@@ -244,6 +244,13 @@ bool clipsOpen(const char* name, File* f) {
 
 // ---------------- Aufnahme-Task ----------------
 static void clipTask(void*) {
+  // 0) Erst einbinden, wenn gerade kein anderes Bauteil startet (Mikrofone, Bluetooth … in setup()). Stürzt das Gerät
+  //    beim Start eines Bauteils ab, sperrt der Startwächter alle, die gerade starten – die Kurzaufnahmen sollen dann
+  //    nicht für den Absturz von z. B. Bluetooth mitgesperrt werden (und umgekehrt).
+  for (uint32_t t0 = millis(), calm = 0; millis() - t0 < 20000; vTaskDelay(pdMS_TO_TICKS(50))) {
+    if (healthStarting() & ~(1u << M_CLIPS)) calm = 0;
+    else if ((calm += 50) >= 1000) break;
+  }
   // 1) Einbinden – beim allerersten Mal formatieren (kann eine Weile dauern, der Startwächter wartet so lange)
   healthEnter(M_CLIPS);
   healthAllowLongStart(M_CLIPS, 180000);

@@ -28,6 +28,7 @@ enum class ModState : uint8_t {
 void healthBegin();                    // ganz am Anfang von setup()
 bool healthMayStart(Mod m);            // false: gesperrt oder Sicherheitsmodus (Zustand ist dann gesetzt)
 // Darf dieser Start länger als die üblichen 20 s dauern (z. B. Flash beim ersten Mal formatieren)? Nach healthEnter aufrufen.
+uint16_t healthStarting();             // Bitmaske der Module, die gerade starten (healthEnter … healthLeave)
 void healthAllowLongStart(Mod m, uint32_t ms);
 void healthEnter(Mod m);               // "Modul m startet jetzt" (übersteht einen Absturz)
 void healthLeave(Mod m, ModState s, const char* note = "");   // Start beendet

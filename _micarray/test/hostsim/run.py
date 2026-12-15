@@ -508,7 +508,7 @@ def kurzaufnahme_start_stopp_und_inhalt():
     # Quelle aus 60°, -26 dBFS: Die Datei muss sich mit einem unabhängigen Dekoder lesen lassen, 4 Kanäle mit dem
     # richtigen Pegel und dem richtigen Laufzeitunterschied zwischen den Mics enthalten.
     d = Dev()
-    b = d.boot("src_deg:60,src_db:-26", run_ms=9000, speed=10, cmds="4000:@cmd clip_start|7000:@cmd clip_stop|8500:@clips")
+    b = d.boot("src_deg:60,src_db:-26", run_ms=10500, speed=10, cmds="5500:@cmd clip_start|8500:@cmd clip_stop|10000:@clips")
     check(b.kind == "ran" and b.has("Kurzaufnahme clip_0001.ima fertig"), "keine Kurzaufnahme", b)
     lst = b.replies["clips"][0]
     check(lst["ready"] and len(lst["clips"]) == 1 and abs(lst["clips"][0]["secs"] - 3.0) < 0.3, f"Liste: {lst}", b)
@@ -530,16 +530,17 @@ def kurzaufnahme_letzte_sekunden():
     check(not b.has("übersprungen"), "Frames übersprungen", b)
     lst = b.replies["clips"][0]
     check(lst["clips"] and abs(lst["clips"][0]["secs"] - 15) < 0.3, f"letzte 15 s: {lst}", b)
-    b = Dev().boot("", run_ms=3000, cmds="2000:@cmd clip_start|2100:@cmd clip_last")
-    check(b.replies["cmd"][1]["ok"] is False, "zweite Kurzaufnahme während der ersten angenommen", b)
+    b = Dev().boot("", run_ms=9000, speed=10, cmds="7000:@cmd clip_start|7100:@cmd clip_last|7200:@cmd clip_stop")
+    r = b.replies["cmd"]
+    check(r[0]["ok"] and r[1]["ok"] is False and "Läuft schon" in r[1].get("error", ""), f"zweite Kurzaufnahme während der ersten: {r[:2]}", b)
 
 @scenario
 def kurzaufnahmen_ueberschreiben_aelteste():
     # 2,5 MB Flash, Reserve 768 kB, eine Aufnahme hält 30 s (960 kB) frei: Nach vier 5-s-Clips muss für den fünften
     # der älteste weichen. Die neuesten bleiben, die Reserve wird nie angetastet.
     d = Dev()
-    cmds = "|".join(f"{3000 + i * 7000}:@cmd clip_start|{8000 + i * 7000}:@cmd clip_stop|{9500 + i * 7000}:@clips" for i in range(6))
-    b = d.boot("ffat_kb:2560", run_ms=46000, speed=10, cmds=cmds)
+    cmds = "|".join(f"{5000 + i * 7000}:@cmd clip_start|{10000 + i * 7000}:@cmd clip_stop|{11500 + i * 7000}:@clips" for i in range(6))
+    b = d.boot("ffat_kb:2560", run_ms=48000, speed=10, cmds=cmds)
     check(b.kind == "ran", "läuft nicht durch", b)
     lists = b.replies["clips"]
     check(all(l["free_kb"] >= 768 for l in lists), "Reserve unterschritten: " + str([l["free_kb"] for l in lists]), b)
@@ -550,7 +551,7 @@ def kurzaufnahmen_ueberschreiben_aelteste():
 @scenario
 def kurzaufnahme_stromausfall_wird_repariert():
     d = Dev()
-    b = d.boot("crash_at:11000", run_ms=14000, speed=10, cmds="5000:@cmd clip_start")   # beim 1. Start wird erst formatiert
+    b = d.boot("crash_at:12500", run_ms=15000, speed=10, cmds="6000:@cmd clip_start")   # beim 1. Start wird erst formatiert
     check(b.kind == "crash", "Absturz fehlt", b)
     b = d.boot("", run_ms=5000, cmds="4000:@clips")
     check(b.has("nach Stromausfall repariert"), "Dateikopf nicht repariert", b)
@@ -562,7 +563,7 @@ def kurzaufnahme_stromausfall_wird_repariert():
 @scenario
 def kurzaufnahme_vor_dem_schlafen_abgeschlossen():
     d = Dev()
-    b = d.boot("", run_ms=10000, speed=10, cmds="5000:@cmd clip_start|7000:SLEEP")
+    b = d.boot("", run_ms=11000, speed=10, cmds="6000:@cmd clip_start|8000:SLEEP")
     check(b.kind == "sleep" and b.has("Kurzaufnahme clip_0001.ima fertig"), "vor dem Schlafen nicht abgeschlossen", b)
     fmt, n, ch = ima.decode(clip_file(d, "clip_0001.ima"))
     check(abs(n / 16000 - 2.0) < 0.3, f"{n / 16000:.1f} s statt 2", b)
@@ -571,35 +572,46 @@ def kurzaufnahme_vor_dem_schlafen_abgeschlossen():
 def kurzaufnahme_endet_nach_hoechstens_30s():
     # ohne Stopp: Schluss nach CLIP_MAX_S – auch der letzte, kurze Block wird geschrieben (sonst hinge der Task)
     d = Dev()
-    b = d.boot("", run_ms=45000, speed=10, cmds="5000:@cmd clip_start|44000:@clips")
+    b = d.boot("", run_ms=46000, speed=10, cmds="6000:@cmd clip_start|45000:@clips")
     lst = b.replies["clips"][0]
     check(not lst["busy"] and lst["clips"] and abs(lst["clips"][0]["secs"] - 30) < 0.2, f"nach 30 s: {lst}", b)
     fmt, n, ch = ima.decode(clip_file(d, lst["clips"][0]["name"]))
     check(n == 30 * 16000, f"{n} Frames statt {30 * 16000}", b)
 
 @scenario
+def kurzaufnahmen_bei_fremdem_absturz_nicht_gesperrt():
+    # CI-Fund zu 2.5.0: Das Einbinden (erstes Formatieren dauert) lief neben dem Bluetooth-Start; stürzte Bluetooth ab,
+    # sperrte der Startwächter beide. Jetzt bindet der Task erst ein, wenn kein anderes Bauteil mehr startet.
+    d = Dev(nvs=BT)
+    b = d.boot("ble_crash,ble_init_ms:600,ffat_format_ms:6000"); check(b.kind == "crash", "kein Absturz nachgestellt", b)
+    b = d.boot("ble_crash,ffat_format_ms:6000", run_ms=12000, speed=20, cmds="11000:@diag")
+    g = b.diag()["guard"]
+    check(b.kind == "ran" and g["last_crash_during"] == "Bluetooth", f"Absturzort: {g.get('last_crash_during')}", b)
+    check(b.mod("clips")["state"] != "gesperrt" and b.mod("ble")["state"] == "gesperrt", f"gesperrt: clips={b.mod('clips')}", b)
+
+@scenario
 def kurzaufnahme_waehrend_formatieren_abgelehnt():
-    b = Dev().boot("", run_ms=6000, speed=10, cmds="1500:@cmd clip_start|5500:@cmd clip_start|5700:@cmd clip_stop")
+    b = Dev().boot("", run_ms=7500, speed=10, cmds="1500:@cmd clip_start|6500:@cmd clip_start|6700:@cmd clip_stop")
     r = b.replies["cmd"]
     check(r[0]["ok"] is False and "bereit" in r[0]["error"].lower() and r[1]["ok"], f"Start beim Formatieren: {r}", b)
 
 @scenario
 def kurzaufnahmen_ohne_flash_oder_psram():
-    b = Dev().boot("ffat_fail", run_ms=5000, cmds="3000:@cmd clip_start|3500:@diag")
+    b = Dev().boot("ffat_fail", run_ms=6500, cmds="5000:@cmd clip_start|5500:@diag")
     check(b.kind == "ran" and b.mod("clips")["state"] == "Fehler" and b.replies["cmd"][0]["ok"] is False, "ffat_fail: " + str(b.mod("clips")), b)
-    b = Dev().boot("psram_free_kb:400", run_ms=5000, cmds="3500:@diag")
+    b = Dev().boot("psram_free_kb:400", run_ms=7500, cmds="6500:@diag")
     check(b.mod("clips")["state"] == "Fehler" and "PSRAM" in b.mod("clips")["note"], "PSRAM knapp: " + str(b.mod("clips")), b)
-    b = Dev().boot("ffat_hang", run_ms=200000, speed=400, cmds="190000:@diag|190500:@cmd clip_start")
+    b = Dev().boot("ffat_hang", run_ms=230000, speed=400, cmds="225000:@diag|225500:@cmd clip_start")   # 180 s Grenze + bis zu 20 s Warten aufs Einbinden
     check(b.kind == "ran" and b.mod("clips")["note"] == "Start hängt", "Hänger beim Einbinden: " + str(b.mod("clips")), b)
-    b = Dev().boot("ffat_write_fail", run_ms=6000, cmds="3000:@cmd clip_start|5500:@clips")
+    b = Dev().boot("ffat_write_fail", run_ms=8000, cmds="6000:@cmd clip_start|7500:@clips")
     check(b.kind == "ran" and not b.replies["clips"][0]["busy"], "Schreibfehler: Aufnahme läuft weiter", b)
 
 @scenario
 def kurzaufnahmen_ueber_usb_und_http():
     d = Dev()
-    b = d.boot("", run_ms=11000, speed=10, cmds="5000:@cmd clip_start|7000:@cmd clip_stop|8000:@clips|8100:@clipget clip_0001.ima 0 2048"
-               "|8200:@clipget clip_0001.ima 2048 2048|8300:@clipget ../nvs 0 10|8400:HTTP GET /api/clip?f=clip_0001.ima lan"
-               "|8500:HTTP GET /api/clips lan|8600:HTTP POST /api/clipdel?f=clip_0001.ima lan|8700:HTTP POST /api/clipdel?f=clip_0001.ima lan hdr|8800:@clips")
+    b = d.boot("", run_ms=12000, speed=10, cmds="6000:@cmd clip_start|8000:@cmd clip_stop|9000:@clips|9100:@clipget clip_0001.ima 0 2048"
+               "|9200:@clipget clip_0001.ima 2048 2048|9300:@clipget ../nvs 0 10|9400:HTTP GET /api/clip?f=clip_0001.ima lan"
+               "|9500:HTTP GET /api/clips lan|9600:HTTP POST /api/clipdel?f=clip_0001.ima lan|9700:HTTP POST /api/clipdel?f=clip_0001.ima lan hdr|9800:@clips")
     import base64
     g = b.replies["clipget"]
     check(g[0]["ok"] and g[0]["total"] > 4096 and len(base64.b64decode(g[0]["b64"])) == 2048, "USB-Stück: " + str(g[0])[:120], b)

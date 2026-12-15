@@ -583,6 +583,8 @@ uint8_t WiFiClass::softAPgetStationNum() { std::lock_guard<std::recursive_mutex>
 static bool bleUp = false;
 bool BLEDevice::up() { return bleUp; }
 bool BLEDevice::init(String) {
+  long initMs = sim_param("ble_init_ms", 0);           // so lange braucht der Start (echt: ein paar hundert ms)
+  if (initMs > 0) sim_sleep_ms((uint32_t)initMs);
   if (sim_fail("ble_crash")) sim_crash(ESP_RST_PANIC, "BLE: hci inits failed");
   if (sim_fail("ble_hang")) for (;;) sim_sleep_ms(100);
   if (sim_fail("ble_fail")) return false;
