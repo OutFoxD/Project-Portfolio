@@ -1,10 +1,12 @@
 #pragma once
+#include <cstdio>
 // WLAN: SIM_FAIL=wifi_fail (Start scheitert), wifi_brownout (Unterspannung beim Start), wifi_hang (Start hängt),
 //       net:<SSID> (dieses WLAN ist da), net_gone:<start+dauer>/… (dann weg), phone:<start+dauer>/… (Handy im Einrichtungs-WLAN),
 //       net_badpass[:<Passwort>] (Passwort falsch – mit Wert: nur dieses passt), rssi:<dBm> (Signal, Standard -58)
 #include <Arduino.h>
 #include <functional>
 typedef enum { WIFI_OFF = 0, WIFI_STA = 1, WIFI_AP = 2, WIFI_AP_STA = 3 } wifi_mode_t;
+typedef enum { WIFI_POWER_19_5dBm = 78, WIFI_POWER_15dBm = 60, WIFI_POWER_11dBm = 44, WIFI_POWER_8_5dBm = 34, WIFI_POWER_2dBm = 8 } wifi_power_t;
 #define WL_IDLE_STATUS 0
 #define WL_NO_SSID_AVAIL 1
 #define WL_CONNECTED 3
@@ -36,7 +38,9 @@ class WiFiClass {
 public:
   bool mode(wifi_mode_t m);
   int getMode();
-  void setSleep(bool) {} void persistent(bool) {} void setHostname(const char*) {}
+  void setSleep(bool on) { sleepOn = on; } bool getSleep() { return sleepOn; } bool sleepOn = true;
+  bool setTxPower(wifi_power_t p) { txPower = p; printf("[sim] WLAN-Sendeleistung %.1f dBm\n", p / 4.0); return true; } wifi_power_t getTxPower() { return txPower; } wifi_power_t txPower = WIFI_POWER_19_5dBm;
+  void persistent(bool) {} void setHostname(const char*) {}
   void begin(const char* ssid, const char* pass);
   int status();
   bool reconnect();

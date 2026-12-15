@@ -145,6 +145,7 @@ static void startRecording() {
   noteActivity();
   if (S.calEnable && !G.calibrated) {         // erste Aufnahme nach dem Aufwachen: auf Klatscher warten
     audioArmCalibration(true);
+    G.calWhy[0] = 0;
     calWaitMs = millis();
     dlog("# Bitte einmal mittig über dem Gerät klatschen (30–50 cm über den LEDs)\n");
   }
@@ -530,6 +531,7 @@ void loop() {
   if (recalRequest) {
     recalRequest = false;
     G.calibrated = false;                        // rote LED pulsiert wieder
+    G.calWhy[0] = 0;
     if (G.recording) { audioArmCalibration(true); calWaitMs = now; }
   }
   if (restartAt && (int32_t)(now - restartAt) > 0) {

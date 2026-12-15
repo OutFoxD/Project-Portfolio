@@ -21,6 +21,8 @@ $CXX settings_test.cpp hostsim/sim.cpp $FW/api.cpp $FW/settings.cpp $FW/sensors.
 echo "== Klatsch-Kalibrierung"
 $CXX calib_test.cpp hostsim/sim.cpp -o $OUT/calib_test
 (cd $OUT && python3 ../../gen_claps.py 0.10 7 300 >/dev/null && ./calib_test)
+echo "== Klatsch-Kalibrierung mit Nachhall (Zimmer, laut)"
+(cd $OUT && python3 ../../gen_claps.py 0.10 8 300 0.3 60000 >/dev/null && ./calib_test)
 echo "== Start-Simulator"
 hostsim/build.sh
 python3 hostsim/run.py

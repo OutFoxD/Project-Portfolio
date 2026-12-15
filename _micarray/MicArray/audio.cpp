@@ -385,8 +385,10 @@ static void captureTask(void*) {
       if (postBlocks < 0) {
         bool sudden    = pk > prevPk * 8.0f;          // > 18 dB Sprung zum vorigen Block
         bool loud      = pk > clapMin && pk > bgRms * 30.0f;
-        bool impulsive = pk > blkRms * 4.0f;          // Klatscher: kurz und spitz
-        if (sudden && loud && impulsive) { postBlocks = 3; clapStart = blockStart; }
+        // Kein Test auf „kurz und spitz“ (Spitze/RMS) mehr: ein echter Klatscher übersteuert die Ausgabe und füllt mit
+        // seinem Nachhall den ganzen 20-ms-Block – so wurde er gar nicht erst erkannt. Ob es ein brauchbarer
+        // Klatscher war, entscheidet die Auswertung (Korrelation, Lage, Versatz).
+        if (sudden && loud) { postBlocks = 3; clapStart = blockStart; }
         else if (pk < bgRms * 6.0f) bgRms = 0.97f * bgRms + 0.03f * blkRms;   // Grundrauschen
       } else if (--postBlocks == 0) {
         // Fenster: 10 ms vor bis ~70 ms nach Beginn des Klatsch-Blocks

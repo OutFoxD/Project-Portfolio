@@ -239,15 +239,26 @@ async def main():
                "lvl": {"rms": [-40, -42, -38, -45], "dir": {"deg": 120, "conf": 0.9}},
                "clips": {"clip_0001.ima": base64.b64encode(clip).decode(), "clip_0002.ima": base64.b64encode(clip[:60 + 2 * 2048]).decode()}}
         mid = lambda js: ("js", "window.__mid = Object.assign(window.__mid || {}, " + js + ")")
-        await scenario(b, "diagnose_pegel_4x_pro_sekunde", v25,
-            [("wait", 1200), mid("{ n0: window.__lvlN, d0: window.__log.filter(l => l.includes('@diag')).length }"), ("click", "nav button[data-t=diag]"), ("wait", 2000),
+        # Pegel 4×/s auch auf der Status-Seite (Rückmeldung 15.12.: Pegel dort zu träge), nicht in Einstellungen/System
+        await scenario(b, "pegel_4x_pro_sekunde", v25,
+            [("wait", 1200), mid("{ n0: window.__lvlN, d0: window.__log.filter(l => l.includes('@diag')).length, st: document.querySelector('#lvl').innerText, pk: document.querySelector('#lvlPk').style.left }"),
+             ("click", "nav button[data-t=diag]"), ("wait", 2000),
              mid("{ n1: window.__lvlN, d1: window.__log.filter(l => l.includes('@diag')).length, lv: document.querySelector('#mics .mic[data-n=\"3\"] .lv').innerText, rate: document.querySelector('#micRate').innerText }"),
-             ("click", "nav button[data-t=status]"), ("wait", 400), mid("{ n2: window.__lvlN }"), ("wait", 1500), mid("{ n3: window.__lvlN }")],
-            lambda r: [(r["mid"]["n0"] == 0, f"Pegel schon vor der Diagnose abgefragt ({r['mid']['n0']}x)"),
+             ("click", "nav button[data-t=settings]"), ("wait", 400), mid("{ n2: window.__lvlN }"), ("wait", 1500), mid("{ n3: window.__lvlN }"),
+             ("click", "nav button[data-t=status]"), ("wait", 1000), mid("{ n4: window.__lvlN }")],
+            lambda r: [(r["mid"]["n0"] >= 2, f"Status-Seite fragt den Pegel nicht 4×/s ab ({r['mid']['n0']}x in 1,2 s)"),
+                       (any(v in r["mid"]["st"] for v in ("-37", "-38", "-39")), "Status zeigt nicht den schnellen Pegel (lautestes Mic): " + r["mid"]["st"]),
+                       (r["mid"]["pk"] not in ("", "0%"), "kein Spitzen-Strich am Pegel: " + r["mid"]["pk"]),
                        (6 <= r["mid"]["n1"] - r["mid"]["n0"] <= 10, f"{r['mid']['n1'] - r['mid']['n0']} Pegel in 2 s statt ~8"),
                        (r["mid"]["d1"] - r["mid"]["d0"] <= 2, f"ganze Diagnose {r['mid']['d1'] - r['mid']['d0']}x in 2 s – sollte nur alle 2 s kommen"),
                        ("-38" in r["mid"]["lv"] or "-37" in r["mid"]["lv"] or "-39" in r["mid"]["lv"], "Mic 3 zeigt nicht den schnellen Pegel: " + r["mid"]["lv"]),
-                       ("4×" in r["mid"]["rate"], "kein Hinweis auf 4×/s"), (r["mid"]["n3"] == r["mid"]["n2"], "Pegel werden nach dem Verlassen der Diagnose weiter abgefragt")])
+                       ("4×" in r["mid"]["rate"], "kein Hinweis auf 4×/s"), (r["mid"]["n3"] == r["mid"]["n2"], "Pegel werden in den Einstellungen weiter abgefragt"),
+                       (r["mid"]["n4"] - r["mid"]["n3"] >= 2, "zurück auf Status: Pegel wird nicht mehr abgefragt")])
+        # Abgelehnter Klatscher: der Grund steht unter dem Hinweis „Wartet auf den Kalibrier-Klatscher“ (ab 2.6.1: cal.why)
+        calw = dict(status, rec=True, cal=dict(status["cal"], on=True, waiting=True, why="kein sauberer Klatscher", rejects=2))
+        await scenario(b, "klatscher_abgelehnt_grund", dict(v25, fw="2.6.1", replies={"status": calw}),
+            [("wait", 1500), mid("{ h: document.querySelector('#calHint').innerText, hid: document.querySelector('#calHint').classList.contains('hide') }")],
+            lambda r: [(not r["mid"]["hid"], "Hinweis auf den Klatscher fehlt"), ("kein sauberer Klatscher" in r["mid"]["h"], "Grund der Ablehnung fehlt: " + r["mid"]["h"])])
         await scenario(b, "alte_firmware_ohne_neue_teile", dict(v25, fw="2.4.4", lvl=None, clips=None),
             [("wait", 1200), ("click", "nav button[data-t=diag]"), ("wait", 1500), ("click", "nav button[data-t=system]"), ("wait", 300),
              mid("{ n: window.__lvlN, loc: !document.querySelector('nav button[data-t=loc]').classList.contains('hide'), clip: !document.querySelector('#clipCard').classList.contains('hide'), ap: document.querySelector('#apState').innerText }")],
@@ -257,7 +268,7 @@ async def main():
             [("wait", 1500), ("click", "nav button[data-t=loc]"), ("wait", 1800), mid("{ a: window.__locShown, t1: document.querySelector('#locTxt').innerText }"),
              ("js", "window.__dir = null"), ("wait", 2800), mid("{ b: window.__locShown, t2: document.querySelector('#locTxt').innerText }"),
              ("js", "window.__dir = {deg: 300, conf: 0.8}"), ("wait", 1800), mid("{ c: window.__locShown }"),
-             ("click", "nav button[data-t=status]"), ("wait", 300), mid("{ n0: window.__lvlN }"), ("wait", 1200), mid("{ n1: window.__lvlN }")],
+             ("click", "nav button[data-t=system]"), ("wait", 300), mid("{ n0: window.__lvlN }"), ("wait", 1200), mid("{ n1: window.__lvlN }")],
             lambda r: [(r["mid"]["a"] is not None and abs(r["mid"]["a"] - 120) < 8, f"Strahl bei {r['mid']['a']} statt 120°"),
                        ("120°" in r["mid"]["t1"] and "Mic 2" in r["mid"]["t1"], "Text: " + r["mid"]["t1"]),
                        (r["mid"]["b"] is None, f"Strahl bleibt ohne Richtung stehen ({r['mid']['b']})"), ("Kein klares" in r["mid"]["t2"], "Text ohne Richtung: " + r["mid"]["t2"]),

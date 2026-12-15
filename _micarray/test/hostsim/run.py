@@ -678,6 +678,20 @@ def einrichtungs_wlan_status_anzeige():
 
 # ---------------- WLAN: Verbindungsdetails im Status (2.6) ----------------
 @scenario
+def wlan_funk_leise():
+    # Knacken alle ~100 ms (Rückmeldung 15.12.): ohne Bluetooth kein Modem-Schlaf und weniger Sendeleistung, auch
+    # nach dem Aus- und Wiedereinschalten des Funks. Mit Bluetooth verlangt die Koexistenz den Modem-Schlaf.
+    d = Dev(nvs={"cfg/ssid": "Fox", "cfg/idle": "0"})
+    b = d.boot("net:Fox", run_ms=12000, cmds="5000:@set wifi_on=0|7000:@set wifi_on=1")
+    check(b.kind == "ran", "Absturz oder Neustart", b)
+    starts = 1 + b.out.count("# WLAN-Funk aus")        # Funk aus und wieder an: dann erneut setzen
+    check(b.out.count("Modem-Schlaf aus") == starts and "Modem-Schlaf an" not in b.out, f"Modem-Schlaf nicht bei jedem der {starts} Funkstarts aus", b)
+    check(b.out.count("[sim] WLAN-Sendeleistung 11.0 dBm") == starts, f"Sendeleistung nicht bei jedem der {starts} Funkstarts gesenkt", b)
+    b = Dev(nvs={"cfg/ssid": "Fox", "cfg/idle": "0", **BT}).boot("net:Fox", run_ms=12000)
+    check(b.kind == "ran", "Absturz oder Neustart mit Bluetooth", b)
+    check("Modem-Schlaf an (Bluetooth läuft" in b.out, "mit Bluetooth muss der Modem-Schlaf an sein", b)
+
+@scenario
 def wlan_verbindungsinfo():
     W = ("up", "ssid", "saved", "searching", "rssi", "ip", "host", "channel", "bssid", "gw", "since_s", "tries", "reason",
          "reason_text", "down_s")

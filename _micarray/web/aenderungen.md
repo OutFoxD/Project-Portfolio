@@ -3,6 +3,12 @@
 Neueste zuerst. Je Version eine Überschrift „## x.y.z“ und darunter Punkte – daraus baut der Workflow den Changelog
 im Web-Tool und auf der Update-Seite des Geräts (tools/fw_archive.py).
 
+## 2.6.1
+- Klatsch-Kalibrierung klappt im echten Zimmer: Ein lauter Klatscher mit Nachhall wurde bisher meist gar nicht erkannt oder als „kein sauberer Klatscher“ abgelehnt. Ausgewertet wird jetzt nur der Direktschall (die ersten 3 ms), auch für den Pegelabgleich.
+- Wird ein Klatscher nicht genommen, steht der Grund auf der Status-Seite unter „Wartet auf den Kalibrier-Klatscher“.
+- Kein Knacken mehr im Takt des WLANs (alle ~100 ms): der Funk schläft nicht mehr zwischen den Beacons und sendet mit weniger Leistung (11 statt 19,5 dBm). Mit Bluetooth bleibt der Modem-Schlaf an, das verlangt die Funk-Koexistenz.
+- Der Pegel auf der Status-Seite läuft 4× pro Sekunde mit (lautestes Mic, Strich = Spitze, Hinweis bei Übersteuerung) statt alle 2 s.
+
 ## 2.6.0
 - Jede Aufnahme wird jetzt auch im Gerät gespeichert, in Teilen zu 30 s; ist der Speicher voll, weichen die ältesten. Neuer Reiter „Aufnahmen“: Gerät und SD-Karte an einem Ort, die Teile einer Aufnahme werden zum Anhören und Laden zusammengesetzt.
 - Unter dem Aufnahme-Knopf steht, wohin gespeichert wird; „Letzte 15 s sichern“ gleich daneben.

@@ -168,6 +168,7 @@ static void netTask(void*) {
   uint32_t lastStatus = 0;
   static bool evRegistered = false;           // Handler nur einmal anmelden (der Task kann neu starten)
   uint32_t seenEv = evCount, lastApRead = 0;
+  int8_t psSet = -1; bool txSet = false;          // angewandter Modem-Schlaf (-1 = noch nicht) und Sendeleistung
 
   while (runNet) {
     // ---- geänderte Einstellungen übernehmen ----
@@ -205,16 +206,27 @@ static void netTask(void*) {
     // ---- Station ----
     if (wifiStationOn() && !staOn) {
       if (!apOn && !radioMode(WIFI_STA)) continue;
-      WiFi.setSleep(G.bleState == 1);         // ohne BLE: kein Modem-Schlaf, gleichmäßiger Durchsatz fürs Audio
-                                              // (mit BLE verlangt die Funk-Koexistenz den Modem-Schlaf)
       if (!evRegistered) { WiFi.onEvent(onStaDisconnected, ARDUINO_EVENT_WIFI_STA_DISCONNECTED); evRegistered = true; }
       snprintf(staSsid, sizeof(staSsid), "%s", S.wifiSsid); snprintf(staPass, sizeof(staPass), "%s", S.wifiPass);
       WiFi.begin(staSsid, staPass);
       staOn = true; lastTry = millis();
       if (!logged) dlog("# WLAN: verbinde mit \"%s\"\n", staSsid);
     }
+    // ---- Funk leise halten ----
+    // Kein Modem-Schlaf (WIFI_PS_NONE): sonst wacht der Funk zu jedem Beacon (~alle 100 ms) mit einem Stromstoß auf –
+    // in den Mics als Knacken zu hören (Aufnahme vom 15.12.). Dazu weniger Sendeleistung. Mit Bluetooth verlangt die
+    // Funk-Koexistenz den Modem-Schlaf: dann bleibt er an. Gilt für Station und Einrichtungs-WLAN, neu nach jedem Funkstart.
+    if (radioOn) {
+      int8_t wantSleep = G.bleState == 1;
+      if (wantSleep != psSet) {
+        WiFi.setSleep(wantSleep);
+        psSet = wantSleep;
+        dlog("# WLAN: Modem-Schlaf %s\n", wantSleep ? "an (Bluetooth läuft – Knacken im Takt des WLANs möglich)" : "aus (kein Knacken im Audio)");
+      }
+      if (!txSet) { WiFi.setTxPower(WIFI_TX_POWER); txSet = true; }
+    } else { psSet = -1; txSet = false; }
     if (!apOn && !staOn && radioOn) {         // weder Station noch Einrichtungs-WLAN: Funk aus (spart Strom)
-      WiFi.mode(WIFI_OFF); radioOn = false;
+      WiFi.mode(WIFI_OFF); radioOn = false; psSet = -1; txSet = false;   // nach dem nächsten Start neu setzen
       dlog("# WLAN-Funk aus\n");
     }
     if (!webOn && (apOn || staOn)) { webBegin(); webOn = true; }

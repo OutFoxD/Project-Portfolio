@@ -56,8 +56,9 @@ button.b.rec{background:var(--red);border-color:var(--red);color:#fff}
 button.b.warn{color:var(--red)}
 button.b:disabled{opacity:.5}
 .big{font-size:17px;padding:12px 20px;flex:1}
-.meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:4px}
-.meter b{display:block;height:100%;width:0;background:var(--grn);transition:width .4s}
+.meter{position:relative;height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:4px}
+.meter b{display:block;height:100%;width:0;background:var(--grn);transition:width .12s linear}
+.meter i{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);opacity:.55;left:0;transition:left .12s linear}
 label.f{display:block;margin:10px 0 4px;font-weight:600;font-size:14px}
 label.f small{font-weight:400;color:var(--mut)}
 input[type=text],input[type=password],input[type=url],input[type=number],select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
@@ -207,8 +208,8 @@ button.b.sm{padding:5px 10px;font-size:13px}.clip.cur .n{font-weight:600}
       <div class="recdest hide" id="recDest"><span id="recDestT"></span>
         <button class="b sm" id="clipBack" title="Die Mics hören immer mit: sichert, was in den letzten 15 Sekunden zu hören war">Letzte 15 s sichern</button></div>
       <div style="margin-top:12px" class="mut">Pegel <span id="lvl">–</span></div>
-      <div class="meter"><b id="lvlBar"></b></div>
-      <p class="mut hide" id="calHint" style="margin:10px 0 0">Wartet auf den Kalibrier-Klatscher: einmal 30–50 cm über der Mitte klatschen. Aufgenommen wird trotzdem schon.</p>
+      <div class="meter"><b id="lvlBar"></b><i id="lvlPk"></i></div>
+      <p class="mut hide" id="calHint" style="margin:10px 0 0">Wartet auf den Kalibrier-Klatscher: einmal 30–50 cm über der Mitte klatschen. Aufgenommen wird trotzdem schon.<span id="calWhy"></span></p>
       <p class="hide" id="stHint" style="margin:10px 0 0;font-size:14px"></p>
     </div>
     <div class="card"><h2>Gerät</h2><div id="sDev"></div></div>
@@ -901,10 +902,12 @@ function render() {
   $('#lCloud').classList.toggle('on', !!s.cloud);
   const rb = $('#recBtn'); rb.textContent = s.rec ? 'Aufnahme beenden' : 'Aufnahme starten'; rb.className = 'b big ' + (s.rec ? 'rec' : 'pri');
   $('#calHint').classList.toggle('hide', !calWait);
+  // Ab 2.6.1: warum der letzte Klatscher nicht genommen wurde
+  $('#calWhy').innerHTML = calWait && c0.why ? `<br><b style="color:var(--warn)">Letzter Klatscher nicht genommen:</b> ${esc(c0.why)}` : '';
   // Pegel: immer – die Mics laufen auch ohne Aufnahme (Stille-Erkennung). −150 dBFS heißt: alles exakt 0.
+  // Sind die schnellen Pegel (4× pro Sekunde) frisch, nicht mit dem älteren Wert aus dem Status zurückspringen.
   const l = s.level ?? -150, silent = l <= -140;
-  $('#lvl').textContent = silent ? '–' : l.toFixed(0) + ' dBFS';
-  $('#lvlBar').style.width = (silent ? 0 : Math.max(0, Math.min(100, (l + 90) / 90 * 100))) + '%';
+  if (!(LVL && Date.now() - LVL.at < 700)) lvlMain(silent ? null : l, null);
   const savedSsid = s.wifi && 'saved' in s.wifi ? s.wifi.saved : (CFG.wifi_ssid || (s.wifi && s.wifi.ssid) || '');
   const devRec = !!(s.clips && s.clips.rec > 0);       // ab 2.6: die laufende Aufnahme geht auch in den Flash
   const m = s.mics, dest = [devRec && 'Gerät', s.cloud && 'Server', s.sd && s.sd.ok && s.sd.on && 'SD-Karte', s.usb_stream && 'USB', s.ble_linked && 'Bluetooth'].filter(Boolean);
@@ -1373,7 +1376,7 @@ function renderDiag(d) {
   connRender();
 }
 
-// ---------------- Pegel 4× pro Sekunde (Diagnose, Lokalisierung) ----------------
+// ---------------- Pegel 4× pro Sekunde (Status, Diagnose, Lokalisierung) ----------------
 // Nur solange einer der beiden Reiter offen ist: eine kleine Abfrage (@lvl, ~300 Byte) statt der ganzen Diagnose.
 let LVL = null, lvlBusy = false;
 const lvTxt = m => `${m.rms.toFixed(1)} dBFS · Spitze ${m.peak.toFixed(0)}`;
@@ -1382,9 +1385,22 @@ async function pollLvl() {
   lvlBusy = true;
   try {
     const l = await API.lvl();
-    if (l && l.ok) { l.at = Date.now(); LVL = l; if (tab === 'diag') micsLive(l); if (tab === 'loc') locData(l); }
+    if (l && l.ok) { l.at = Date.now(); LVL = l; if (tab === 'diag') micsLive(l); if (tab === 'loc') locData(l); if (tab === 'status') lvlStatus(l); }
     else if (l && tab === 'loc') locData(null);
   } catch (e) { } finally { lvlBusy = false; }
+}
+// Pegel auf der Status-Seite: lauteste Mic (RMS) als Balken, Spitze als Strich. null = kein Ton.
+const lvlPct = v => Math.max(0, Math.min(100, (v + 90) / 90 * 100));
+function lvlMain(rms, peak, clip) {
+  $('#lvl').innerHTML = rms == null ? '–' : rms.toFixed(0) + ' dBFS' + (clip ? ' · <b style="color:var(--warn)">übersteuert</b>' : '');
+  $('#lvlBar').style.width = (rms == null ? 0 : lvlPct(rms)) + '%';
+  $('#lvlPk').style.left = (peak == null ? 0 : lvlPct(peak)) + '%';
+  $('#lvlPk').style.display = peak == null ? 'none' : '';
+}
+function lvlStatus(l) {
+  const ms = (l.mics || []).filter(m => m.rms > -140);
+  if (!ms.length) { lvlMain(null, null); return; }
+  lvlMain(Math.max(...ms.map(m => m.rms)), Math.max(...ms.map(m => m.peak)), ms.some(m => m.clip > 0));
 }
 function micsLive(l) {
   l.mics.forEach((m, i) => {
@@ -1955,7 +1971,7 @@ setInterval(() => {
   connRender();
   if (canTalk() && Date.now() - lastDiag >= (HAS25() ? 2000 : 600) - 50) { lastDiag = Date.now(); pollDiag(false); }
 }, 600);
-setInterval(() => { if ((tab === 'diag' || tab === 'loc') && document.visibilityState === 'visible') pollLvl(); }, 250);
+setInterval(() => { if ((tab === 'status' || tab === 'diag' || tab === 'loc') && document.visibilityState === 'visible') pollLvl(); }, 250);
 setInterval(() => { const a = ST.ap_info; if (tab === 'system' && a && (a.closes_s >= 0 || a.opens_s >= 0)) apRender(); }, 1000);   // Countdown
 </script>
 </body>

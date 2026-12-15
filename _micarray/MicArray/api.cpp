@@ -63,7 +63,7 @@ static float skipSecs() {                     // übersprungenes Audio, alle Aus
 }
 
 size_t apiStatus(char* out, size_t len) {
-  char name[100], ssid[80], saved[80], url[260], file[110], src[40], rtxt[60], rj[80];
+  char name[100], ssid[80], saved[80], url[260], file[110], src[40], rtxt[60], rj[80], cw[120];
   jstr(saved, sizeof(saved), S.wifiSsid);
   int micsGood, micsAlive; micCount(&micsGood, &micsAlive);
   jstr(name, sizeof(name), S.name);
@@ -73,12 +73,13 @@ size_t apiStatus(char* out, size_t len) {
   jstr(url, sizeof(url), S.wsUrl);
   jstr(file, sizeof(file), G.recording ? G.fileName : "");
   jstr(src, sizeof(src), G.calSource);
+  jstr(cw, sizeof(cw), G.calWhy);
   jstr(rj, sizeof(rj), wifiReasonText(wl.reason, rtxt, sizeof(rtxt)));
   ClipsInfo ci; clipsInfo(&ci);
   return snprintf(out, len,
     "{\"device\":\"%s\",\"name\":%s,\"fw\":\"%s\",\"uptime\":%lu,\"batt_mv\":%u,\"usb\":%s,\"chg\":%s,\"usb_host\":%s,"
     "\"rec\":%s,\"session\":%lu,\"file\":%s,\"level\":%.1f,"
-    "\"cal\":{\"ok\":%s,\"on\":%s,\"waiting\":%s,\"src\":%s,\"offset\":%d,\"trim\":[%.2f,%.2f,%.2f,%.2f],\"tilt\":%.2f,\"noise\":%.1f},"
+    "\"cal\":{\"ok\":%s,\"on\":%s,\"waiting\":%s,\"src\":%s,\"offset\":%d,\"trim\":[%.2f,%.2f,%.2f,%.2f],\"tilt\":%.2f,\"noise\":%.1f,\"why\":%s,\"rejects\":%lu},"
     "\"mics\":{\"good\":%d,\"alive\":%d,\"of\":%d},"
     "\"cloud\":%s,\"ws_enable\":%s,\"ws_url\":%s,"
     "\"wifi\":{\"on\":%s,\"up\":%s,\"ssid\":%s,\"saved\":%s,\"searching\":%s,\"rssi\":%d,\"ip\":\"%s\",\"host\":\"%s.local\","
@@ -91,7 +92,7 @@ size_t apiStatus(char* out, size_t len) {
     tf(G.vbus || G.usbHost), tf(G.vbus), tf(G.usbHost),
     tf(G.recording), (unsigned long)G.sessionId, file, audioLevelDbfs(),
     tf(G.calibrated), tf(S.calEnable), tf(G.recording && audioCalibrationArmed()),
-    src, (int)G.calOffset, G.calTrimDb[0], G.calTrimDb[1], G.calTrimDb[2], G.calTrimDb[3], G.calTilt, G.noiseDbfs,
+    src, (int)G.calOffset, G.calTrimDb[0], G.calTrimDb[1], G.calTrimDb[2], G.calTrimDb[3], G.calTilt, G.noiseDbfs, cw, (unsigned long)G.calRejects,
     micsGood, micsAlive, NUM_CH,
     tf(G.cloud), tf(S.wsEnable), url,
     tf(S.wifiOn), tf(wl.up), ssid, saved, tf(!wl.up && G.wifiSearching), (int)wl.ap.rssi, wl.ap.ip, hostName(),

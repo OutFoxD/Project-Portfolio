@@ -65,6 +65,8 @@ struct SharedState {
   float             noiseDbfs   = 0;      // Raum vor dem Klatscher
   char              calSource[16] = "";   // "klatscher" oder "gespeichert"
   volatile uint32_t calSeq      = 0;      // zählt hoch bei jeder neuen Kalibrierung
+  char              calWhy[96]  = "";     // warum der letzte Klatscher abgelehnt wurde ("" = keiner seit dem letzten Erfolg)
+  volatile uint32_t calRejects  = 0;      // abgelehnte Klatscher seit dem Start
 };
 extern SharedState G;
 

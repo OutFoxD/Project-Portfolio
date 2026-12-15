@@ -6,7 +6,7 @@
 //  übernommen und lassen sich danach im Web-Interface ändern (gespeichert im Flash).
 // =====================================================================
 
-#define FW_VERSION         "2.6.0"
+#define FW_VERSION         "2.6.1"
 #define DEVICE_NAME        "MicArray"        // Gerätekennung = DEVICE_NAME + 4 Stellen der MAC
 
 // ---------- Voreinstellungen (im Web-Interface änderbar) ----------
@@ -26,6 +26,9 @@
 #define SETUP_AP_TIMEOUT_MIN 15       // von Hand geöffnetes Einrichtungs-WLAN schließt sich nach 15 min ohne Zugriff
 #define SETUP_FLIP_S       3          // Gerät so lange auf den Kopf legen -> Einrichtungs-WLAN
 #define SETUP_BOOT_MIN     5          // nach dem Einschalten (nicht nach dem Aufwachen) so lange offen
+// Sendeleistung des WLANs (Standard wären 19,5 dBm). Weniger = kleinere Stromstöße beim Senden, die sonst als Knacken
+// in allen Mics landen; reicht im selben Raum/Stockwerk wie der Router. Werte: WIFI_POWER_2dBm … WIFI_POWER_19_5dBm.
+#define WIFI_TX_POWER      WIFI_POWER_11dBm
 #define WIFI_FALLBACK_S    60         // gespeichertes WLAN so lange nicht erreichbar -> Einrichtungs-WLAN öffnet sich
 #define SETUP_AUTO_IDLE_S  120        // von selbst geöffnetes: schließt erst, wenn so lange niemand drin war
 #define LOW_HEAP_KB        24         // weniger interner Arbeitsspeicher frei: Hinweis in der Diagnose

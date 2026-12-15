@@ -7,6 +7,10 @@ mics = np.stack([R*np.cos(ang), R*np.sin(ang), np.zeros(4)], 1)
 bus = np.array([0, 1, 0, 1])
 radius = float(sys.argv[1])            # max. seitlicher Abstand der Hand (m)
 trials = int(sys.argv[3]) if len(sys.argv) > 3 else 400
+# Nachhall wie in einem echten Zimmer (RT60 in s, 0 = keiner) und Spitze des Klatschers. Ein echter Klatscher
+# 30–50 cm über dem Gerät (Aufnahme vom 15.12.) übersteuert die Ausgabe und klingt ~60 ms nach.
+rt = float(sys.argv[4]) if len(sys.argv) > 4 else 0.0
+peak = float(sys.argv[5]) if len(sys.argv) > 5 else 10000.0
 out = open('claps.bin', 'wb')
 f = np.fft.rfftfreq(N, 1/fs)
 for t in range(trials):
@@ -33,7 +37,14 @@ for t in range(trials):
         x = np.fft.irfft(X, N) * 10**(sens_db[m]/20)
         if bus[m] == 1: x = np.roll(x, d)             # I2S1 sieht alles d Samples später
         sig[m] = x
-    sig *= 10000 / np.abs(sig).max()
+    if rt > 0:   # diffuser Nachhall: an jedem Mic anders, ab 3 ms nach dem Direktschall
+        t0 = int(200 + H/c*fs + 0.003*fs); nn = np.arange(N - t0)
+        env = 10**(-3*nn/(rt*fs)); lvl = np.abs(sig).max() * 0.5
+        for m in range(4):
+            T = np.fft.rfft(np.concatenate([np.zeros(t0), rng.standard_normal(N - t0) * env * lvl]))
+            T *= 1/(1 + ((ff - 1500)/1500)**2) * (ff > 150)
+            sig[m] += np.fft.irfft(T, N)
+    sig *= peak / np.abs(sig).max()
     sig += rng.standard_normal(sig.shape) * 5           # Grundrauschen ~ -76 dBFS
     s0 = 200 + int(H/c*fs) - 160                        # Fenster wie im Audio-Task (10 ms vor Einsatz)
     win = sig[:, s0:s0+W].astype(np.float32)

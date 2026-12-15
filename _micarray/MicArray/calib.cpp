@@ -27,6 +27,13 @@ void calibSignal(float bgRms) {
   if (calHandle) xTaskNotifyGive(calHandle);
 }
 
+// Abgelehnter Klatscher: LED kurz, Grund für Seite und Diagnose (bis zum nächsten Erfolg)
+static void calibReject(const char* why) {
+  strncpy(G.calWhy, why, sizeof(G.calWhy) - 1);
+  G.calRejects = G.calRejects + 1;
+  ledsCalRejected();
+}
+
 // Kreuzkorrelation a[n]·b[n+k] für k = -maxLag..maxLag, normiert. Gibt die Verzögerung
 // (mit Parabel-Feinwert) zurück; peak = Ähnlichkeit 0..1.
 static float bestLag(const float* a, const float* b, int start, int len, int maxLag, float* peak) {
@@ -131,10 +138,12 @@ static void analyze() {
   for (int n = 0; n < W; n++) m = fmaxf(m, fabsf(buf[0][n]));
   int n0 = 0;
   while (n0 < W && fabsf(buf[0][n0]) < 0.3f * m) n0++;
-  // nur Direktschall + Tischreflexion (~6 ms), bevor Wand- und Deckenechos ankommen
+  // nur Direktschall + Tischreflexion: 1 ms vor bis 3 ms nach dem Einsatz. Danach kommen Wand- und Deckenechos
+  // und der Nachhall, die bei jedem Mic anders aussehen – in einem echten Raum hat ein längeres Fenster (früher 6 ms)
+  // die meisten Klatscher als „kein sauberer Klatscher“ abgelehnt.
   int start = std::max(maxLag + 2, n0 - 16 * SAMPLE_RATE / 16000);
-  int len = std::min(112 * SAMPLE_RATE / 16000, W - start - maxLag - 2);
-  if (len < 48) { dlog("# Kalibrierung: Fenster zu kurz\n"); ledsCalRejected(); return; }
+  int len = std::min(64 * SAMPLE_RATE / 16000, W - start - maxLag - 2);
+  if (len < 32 * SAMPLE_RATE / 16000) { calibReject("Fenster zu kurz"); return; }
 
   // Paare am selben Block (Diagonalen) und über Kreuz
   int sa[2], sb[2], ns = 0, ca[4], cb[4], nc = 0;
@@ -192,15 +201,16 @@ static void analyze() {
     }
   }
 
-  // Pegel je Mic über 20 ms ab dem Einsatz (I2S1-Kanäle um den Versatz verschoben),
+  // Pegel je Mic über den Direktschall (0,5 ms vor bis 2 ms nach dem Einsatz, I2S1-Kanäle um den Versatz verschoben) –
+  // der Nachhall danach ist an jedem Mic anders laut und verfälschte den Abgleich um bis zu 3 dB,
   // bereinigt um den Abstand zur Hand (bei schrägem Klatscher bis ~0,7 dB)
-  float trim[NUM_CH];
+  float trim[NUM_CH] = {};
   if (!why) {
     const float h = 0.40f;                                   // angenommene Höhe der Hände
     float c2 = fmaxf(0.2f, 1.0f - tilt * tilt);
     float sx = px * h / sqrtf(c2), sy = py * h / sqrtf(c2);
     float sens[NUM_CH], mean = 0;
-    int a = std::max(0, n0 - 8), b = std::min(W - abs(offset) - 1, n0 + SAMPLE_RATE / 50);
+    int a = std::max(0, n0 - 8), b = std::min(W - abs(offset) - 1, n0 + SAMPLE_RATE / 500);
     for (int c = 0; c < NUM_CH; c++) {
       double e = 0;
       for (int n = a; n < b; n++) {
@@ -218,9 +228,9 @@ static void analyze() {
   }
 
   if (why) {
-    dlog("# Kalibrierung abgelehnt: %s (Diag %.2f/%.2f, Kreuz %.2f/%.2f/%.2f/%.2f, Neigung %.2f)\n",
-         why, ts[0], ts[1], tc[0], tc[1], tc[2], tc[3], tilt);
-    ledsCalRejected();
+    dlog("# Kalibrierung abgelehnt: %s (Diag %.2f/%.2f [%.2f/%.2f], Kreuz %.2f/%.2f/%.2f/%.2f [%.2f/%.2f/%.2f/%.2f], Neigung %.2f)\n",
+         why, ts[0], ts[1], ps[0], ps[1], tc[0], tc[1], tc[2], tc[3], pc[0], pc[1], pc[2], pc[3], tilt);
+    calibReject(why);
     return;
   }
 
@@ -232,6 +242,7 @@ static void analyze() {
   G.noiseDbfs = 20.0f * log10f(bgRmsIn / 32768.0f + 1e-9f);
   strncpy(G.calSource, "klatscher", sizeof(G.calSource));
   G.calibrated = true;
+  G.calWhy[0] = 0;
   G.calSeq = G.calSeq + 1;
   audioArmCalibration(false);
   dlog("# Kalibriert: I2S-Versatz %d Samples (±%.2f), Pegel %.1f/%.1f/%.1f/%.1f dB, Raum %.0f dBFS, Neigung %.2f\n",
