@@ -11,6 +11,7 @@
   ['brompton-colours/', 'Brompton colours', 'Try fork, frame and accent colours', 'Brompton-Farben', 'Gabel-, Rahmen- und Akzentfarben ausprobieren'],
     ['skitour/', 'Skitour', 'New snow, snow line and wind on a topo map', 'Skitour', 'Neuschnee, Schneefallgrenze und Wind auf der Topo-Karte'],
     ['bamlan/', 'BamLan', 'Web demo of my 3D printer app', 'BamLan', 'Web-Demo meiner 3D-Drucker-App'],
+  ['micarray/', 'MicArray', 'Flash and set up the mic array over USB (in German)', 'MicArray', 'Mikrofon-Array im Browser über USB flashen und einstellen'],
     ['community/', 'Community ideas', 'Hackathon and maker meetup links', 'Community-Ideen', 'Links zu Hackathon und Maker-Treffen'],
   ];
   var ELSEWHERE = [
