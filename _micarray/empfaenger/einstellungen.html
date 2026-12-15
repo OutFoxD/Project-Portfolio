@@ -28,6 +28,8 @@ nav button.act{background:var(--bg);color:var(--ink)}
 main{max-width:760px;margin:auto;padding:14px 12px 90px}
 main.wait section{display:none!important}
 #flashCard.compact ol{display:none}
+html{scroll-padding-top:130px}   /* Felder nicht unter dem festen Kopf verstecken (Handy-Tastatur, Sprünge) */
+.tick{color:var(--grn);font-size:12px;font-weight:700;margin-left:6px;transition:opacity .6s}
 #serLog{margin-top:10px;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;color:var(--mut);white-space:pre-wrap;word-break:break-word}
 #serLog .bad{color:var(--red)}
 nav.off{opacity:.45;pointer-events:none}
@@ -171,6 +173,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
 
   <!-- ================= EINSTELLUNGEN ================= -->
   <section id="t-settings" class="hide">
+    <p class="mut" style="margin:0 0 10px">Änderungen gelten sofort. Texte werden übernommen, wenn du das Feld verlässt; WLAN und Passwort mit dem Knopf.</p>
     <form id="form" autocomplete="off">
       <div class="card"><h2>Gerät</h2>
         <label class="f">Name <small>z. B. „Raum Donau – vorne“</small></label>
@@ -183,6 +186,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
         <div class="nets" id="nets"></div>
         <label class="f">Passwort <small id="wpHint"></small></label>
         <input type="password" name="wifi_pass" maxlength="64" placeholder="">
+        <div class="btns" style="margin-top:10px"><button type="button" class="b pri" id="wifiBtn" disabled>WLAN übernehmen</button></div>
       </div>
       <div class="card"><h2>Server (WebSocket)</h2>
         <div class="sw"><div>Audio an den Server senden<small>Rechner mit empfaenger.py ws oder dein Cloud-Dienst</small></div><input type="checkbox" name="ws_enable"></div>
@@ -212,6 +216,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
       <div class="card"><h2>Zugang</h2>
         <label class="f">Neues Admin-Passwort <small id="apHint"></small></label>
         <input type="password" name="admin_pass" maxlength="32" placeholder="unverändert lassen">
+        <div class="btns" style="margin-top:10px"><button type="button" class="b" id="adminBtn" disabled>Passwort setzen</button></div>
         <label class="f">Zeitzone <small>POSIX, für Dateinamen</small></label>
         <input type="text" name="tz" maxlength="47">
       </div>
@@ -270,7 +275,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
       <div id="mics"><span class="mut">Warte auf Messwerte …</span></div>
     </div>
     <div class="card hide" id="hintCard"><h2>Hinweise</h2><ul id="hints"></ul></div>
-    <div class="card"><h2>Bauteile</h2><div id="mods"></div><div id="parts" style="margin-top:8px"></div>
+    <div class="card"><h2>Bauteile</h2><div id="parts"></div>
       <div class="btns" style="margin-top:10px"><button class="b" id="ledTestBtn">LED-Test</button><button class="b" id="fullBtn">I²C-Bus absuchen</button>
         <button class="b hide" id="guardBtn" data-cmd="guard_clear" data-confirm="Gesperrte Bauteile freigeben und neu starten? Stürzt es wieder ab, sperrt der Startwächter sie erneut.">Gesperrte Bauteile freigeben</button></div>
       <p class="mut" id="ledTestTxt" style="margin:8px 0 0"></p>
@@ -283,8 +288,6 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
   </section>
 </main>
 
-<div class="save" id="saveBar"><div><span id="saveTxt">Ungespeicherte Änderungen</span>
-  <button class="b" id="undoBtn">Verwerfen</button><button class="b pri" id="saveBtn">Speichern</button></div></div>
 <div id="toast"></div>
 
 <script src="qr.js"></script>
@@ -293,7 +296,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const ON_DEVICE = false; // wird beim Einbau ins Gerät auf true gesetzt (tools/build_ui.py)
 const MODE = location.search.includes('http') ? 'http' : location.search.includes('serial') ? 'serial' : ON_DEVICE ? 'http' : 'serial';
-let ST = {}, INFO = {}, CFG = {}, dirty = false, tab = 'status';
+let ST = {}, INFO = {}, CFG = {}, tab = 'status';
 
 function toast(t, err) { const e = $('#toast'); e.textContent = t; e.className = 'show' + (err ? ' err' : ''); clearTimeout(e._t); e._t = setTimeout(() => e.className = '', 3500); }
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -645,17 +648,51 @@ function render() {
 async function poll() {
   try { ST = await API.status(); render(); } catch (e) { }
 }
+// ---------------- Einstellungen: wirken sofort ----------------
+// Schalter und Regler beim Loslassen, Texte (Name, Server, Zeitzone) einmal beim Verlassen des Felds,
+// WLAN und Admin-Passwort mit ihrem Knopf. Nichts wird bei jedem Tastendruck gesendet.
+const TEXT_KEYS = ['name', 'ws_url', 'ws_token', 'tz'];
+async function loadSettings() { try { CFG = await API.settings(); fillForm(); } catch (e) { toast(e.message, true); } }
+function fieldOf(k) { return $('#form').elements[k]; }
+function tick(el) {                                   // kleines „✓ gespeichert“ neben dem Feld
+  const host = el.closest('.sw') ? el.closest('.sw').firstElementChild : (el.previousElementSibling && el.previousElementSibling.matches('label') ? el.previousElementSibling : null);
+  if (!host) return;
+  let t = host.querySelector('.tick');
+  if (!t) { t = document.createElement('span'); t.className = 'tick'; host.appendChild(t); }
+  t.textContent = '✓ gespeichert'; t.style.opacity = 1;
+  clearTimeout(t._t); t._t = setTimeout(() => { t.style.opacity = 0; }, 1600);
+}
+function revert(k) {
+  const el = fieldOf(k); if (!el || !(k in CFG)) return;
+  if (el.type === 'checkbox') el.checked = !!CFG[k]; else if (el.type !== 'password') el.value = CFG[k];
+  ranges();
+}
+async function apply(pairs, el) {                     // pairs: {key: value}
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(pairs)) p.append(k, v);
+  try {
+    const r = await API.save(p);
+    if (!r.ok) { toast(`Nicht übernommen: Wert bei „${r.key || '?'}“ ungültig`, true); Object.keys(pairs).forEach(revert); return false; }
+    for (const [k, v] of Object.entries(pairs)) if (!/pass/.test(k)) CFG[k] = fieldOf(k) && fieldOf(k).type === 'checkbox' ? v === '1' : (fieldOf(k) && fieldOf(k).type === 'range' ? +v : v);
+    if (el) tick(el);
+    if (r.restart) {
+      toast('Übernommen – Gerät startet neu …');
+      setTimeout(() => { loadSettings(); poll(); }, 9000);
+    }
+    return true;
+  } catch (e) { toast(e.message, true); Object.keys(pairs).forEach(revert); return false; }
+}
 function fillForm() {
   const f = $('#form');
   for (const el of f.elements) {
-    if (!el.name || !(el.name in CFG)) continue;
-    if (el.type === 'checkbox') el.checked = !!CFG[el.name]; else el.value = CFG[el.name];
+    if (!el.name || !(el.name in CFG) || el === document.activeElement) continue;   // was gerade bearbeitet wird, bleibt
+    if (el.type === 'checkbox') el.checked = !!CFG[el.name]; else if (el.type !== 'password') el.value = CFG[el.name];
   }
   f.wifi_pass.value = ''; f.admin_pass.value = '';
   f.wifi_pass.placeholder = CFG.wifi_pass_set ? 'unverändert lassen' : '';
   $('#wpHint').textContent = CFG.wifi_pass_set ? '(gespeichert)' : '';
   $('#apHint').textContent = CFG.admin_pass_set ? '(eigenes gesetzt)' : '(bisher: Einrichtungscode)';
-  ranges(); setDirty(false);
+  ranges(); wifiState();
 }
 function ranges() {
   const f = $('#form'), i = +f.idle_min.value;
@@ -664,28 +701,35 @@ function ranges() {
   $('#ledV').textContent = Math.round(f.led.value / 2.55) + ' %';
   $('#obV').textContent = Math.round(f.onboard_bright.value / 2.55) + ' %';
 }
-function setDirty(d) { dirty = d; $('#saveBar').style.display = d ? 'block' : 'none'; }
-
-async function loadSettings() { try { CFG = await API.settings(); fillForm(); } catch (e) { toast(e.message, true); } }
-async function save() {
-  const f = $('#form'), p = new URLSearchParams();
-  for (const el of f.elements) {
-    if (!el.name) continue;
-    if (el.type === 'checkbox') p.append(el.name, el.checked ? '1' : '0');
-    else if (el.type === 'password') { if (el.value) p.append(el.name, el.value); }
-    else p.append(el.name, el.value.trim());
+function wifiState() {                                // „WLAN übernehmen“ nur, wenn sich etwas geändert hat
+  const f = $('#form');
+  $('#wifiBtn').disabled = !(f.wifi_ssid.value.trim() !== (CFG.wifi_ssid || '') || f.wifi_pass.value);
+  $('#adminBtn').disabled = f.admin_pass.value.length < 6;
+}
+async function applyWifi() {
+  const f = $('#form'), pairs = { wifi_ssid: f.wifi_ssid.value.trim() };
+  if (f.wifi_pass.value) pairs.wifi_pass = f.wifi_pass.value;
+  $('#wifiBtn').disabled = true;
+  if (await apply(pairs, f.wifi_ssid)) {
+    f.wifi_pass.value = ''; if (pairs.wifi_pass) CFG.wifi_pass_set = true;
+    toast(pairs.wifi_ssid ? `Verbinde mit „${pairs.wifi_ssid}“ …` : 'WLAN-Zugang gelöscht');
+    setTimeout(poll, 6000); fillForm();
   }
-  $('#saveBtn').disabled = true;
-  try {
-    const r = await API.save(p);
-    if (!r.ok) { toast(`Nicht gespeichert: Wert bei „${r.key || '?'}“ ungültig`, true); return; }
-    setDirty(false);
-    if (r.restart) {
-      toast('Gespeichert – Gerät startet neu …');
-      if (MODE === 'http' && ST.setup) setTimeout(() => toast('Mit deinem WLAN verbinden und http://' + (ST.wifi ? ST.wifi.host : '') + ' öffnen'), 4000);
-      setTimeout(() => { loadSettings(); poll(); }, 9000);
-    } else { toast('Gespeichert'); loadSettings(); API.info().then(i => { INFO = i; label(); }).catch(() => { }); }
-  } catch (e) { toast(e.message, true); } finally { $('#saveBtn').disabled = false; }
+  wifiState();
+}
+async function applyAdmin() {
+  const f = $('#form');
+  if (f.admin_pass.value.length < 6) { toast('Mindestens 6 Zeichen', true); return; }
+  if (await apply({ admin_pass: f.admin_pass.value }, f.admin_pass)) { f.admin_pass.value = ''; CFG.admin_pass_set = true; fillForm(); toast('Admin-Passwort gesetzt'); }
+}
+function settingChanged(el) {                         // Schalter, Regler, Texte
+  const k = el.name; if (!k || /pass|wifi_ssid/.test(k)) return;
+  let v;
+  if (el.type === 'checkbox') v = el.checked ? '1' : '0';
+  else v = el.value.trim();
+  if (el.type !== 'checkbox' && String(CFG[k] ?? '') === v) return;   // nichts geändert -> nichts senden
+  if (k === 'ble' && !confirm('Bluetooth an/aus braucht einen Neustart des Geräts. Jetzt übernehmen und neu starten?')) { revert(k); return; }
+  apply({ [k]: v }, el);
 }
 
 async function scan() {
@@ -770,27 +814,32 @@ function renderDiag(d) {
   $('#hints').innerHTML = d.hints.length ? d.hints.map(h => `<li>${esc(h)}</li>`).join('') : '<li>Keine Auffälligkeiten.</li>';
   $('#hintCard').classList.remove('hide');
   if (d.i2c) lastI2c = d.i2c;
-  if (d.modules) {
-    const MC = { ok: 'ok', aus: 'warn', startet: 'warn', fehlt: 'err', Fehler: 'err', gesperrt: 'err' };
-    $('#mods').innerHTML = rows(d.modules.filter(m => m.key !== 'nvs' || m.state !== 'ok').map(m =>
-      [esc(m.name), `<span class="st ${MC[m.state] || 'warn'}">${esc(m.state)}</span>${m.note ? ` <span class="mut">${esc(m.note)}</span>` : ''}`]));
-  }
   const g = d.guard || {};
   $('#guardBtn').classList.toggle('hide', !(g.safe || g.blocked));
   safeRender(g);
-  const battMod = (d.modules || []).find(m => m.key === 'batt');
-  const im = d.imu, pw = d.power, bus = b => b.ok ? `läuft <span class="mut">${b.reads} Blöcke</span>` : `<b style="color:var(--red)">kein Takt / Fehler</b> <span class="mut">${b.fails} Zeitüberschreitungen</span>`;
+  // Ein Eintrag je Bauteil: Zustand + was dazu wichtig ist (keine doppelten Zeilen)
+  const MC = { ok: 'ok', teilweise: 'warn', aus: 'warn', startet: 'warn', 'ungeprüft': '', fehlt: 'err', Fehler: 'err', gesperrt: 'err' };
+  const mod = k => (d.modules || []).find(m => m.key === k) || { state: '?', note: '' };
+  const chip = st => `<span class="st ${MC[st] ?? 'warn'}">${esc(st)}</span>`;
+  const mut = t => t ? ` <span class="mut">${t}</span>` : '';
+  const im = d.imu, pw = d.power;
+  const busTxt = (n, b) => `I2S${n} ${b.ok ? 'läuft' : '<b style="color:var(--red)">kein Takt</b>'}`;
+  const am = mod('audio'), lm = mod('imu'), bm = mod('batt');
+  let imuTxt;
+  if (im.found) imuTxt = `x ${im.acc[0].toFixed(2)} · y ${im.acc[1].toFixed(2)} · z ${im.acc[2].toFixed(2)} g${im.upside_down ? ' · liegt auf dem Kopf' : ''}`;
+  else imuTxt = esc(lm.note || (im.bus ? `keine Antwort an 0x68 (ID ${im.id})` : ''));
+  if (!im.found && im.bus && lastI2c) imuTxt += ` · I²C-Bus: ${lastI2c.length ? lastI2c.join(', ') : 'nichts gefunden'}`;
   $('#parts').innerHTML = rows([
-    ['I2S0 (Mic 1 + 3)', a.running ? bus(a.bus[0]) : 'aus'],
-    ['I2S1 (Mic 2 + 4)', a.running ? bus(a.bus[1]) : 'aus'],
-    ['BMI160', !im.bus ? '<span class="mut">nicht gestartet</span>' : im.found ? `gefunden <span class="mut">x ${im.acc[0].toFixed(2)} · y ${im.acc[1].toFixed(2)} · z ${im.acc[2].toFixed(2)} g${im.upside_down ? ' · liegt auf dem Kopf' : ''}</span>` : `<b style="color:var(--red)">nicht gefunden</b> <span class="mut">ID ${im.id}</span>`],
-    ['I²C-Bus', lastI2c ? (lastI2c.length ? lastI2c.map(x => x + (x === '0x68' || x === '0x69' ? ' (BMI160)' : '')).join(', ') : '<span style="color:var(--red)">nichts gefunden</span>') : '<span class="mut">noch nicht abgesucht</span>'],
-    ['Akku', battMod && battMod.state !== 'ok' ? `<span class="mut">keine brauchbare Messung${battMod.note ? ' – ' + esc(battMod.note) : ''}</span>`
-      : pw.batt_mv > 1000 ? `${(pw.batt_mv / 1000).toFixed(2)} V` : '<span class="mut">keiner erkannt</span>'],
-    pw.bench ? ['Prüfplatz', 'an <span class="mut">– schläft nie, schaltet nie wegen Akku ab</span>'] : null,
-    ['GPIO1 (Akku/2)', pw.adc_pin_mv + ' mV' + (pw.batt_mv <= 1000 ? '' : '')],
-    ['GPIO2 (Ladegerät)', pw.chg_pin ? 'HIGH – Ladegerät steckt' : 'LOW'],
-    ['Rechner an der USB-Buchse', pw.usb_host ? 'ja' : 'nein']]);
+    ['Mikrofone', chip(am.state) + mut(esc(am.note) + (a.running ? ` · ${busTxt(0, a.bus[0])} · ${busTxt(1, a.bus[1])}` : ''))],
+    ['BMI160', chip(lm.state) + mut(imuTxt)],
+    ['LEDs', chip(mod('leds').state) + mut(esc(mod('leds').note))],
+    ['Bluetooth', chip(mod('ble').state) + mut(esc(mod('ble').note))],
+    ['WLAN', chip(mod('wifi').state) + mut(esc(mod('wifi').note || d.sys.wifi) + (d.sys.rssi ? ` · ${d.sys.rssi} dBm` : ''))],
+    ['Akku', bm.state === 'ok' ? chip('ok') + mut(`${(pw.batt_mv / 1000).toFixed(2)} V`) : chip(bm.state) + mut(esc(bm.note) + ` · GPIO1 ${pw.adc_pin_mv} mV`)],
+    mod('nvs').state !== 'ok' ? ['Einstellungsspeicher', chip(mod('nvs').state) + mut(esc(mod('nvs').note))] : null,
+    ['Ladegerät', pw.chg_pin ? 'steckt' + mut('GPIO2 HIGH') : 'nicht angesteckt' + mut('GPIO2 LOW')],
+    ['USB-Buchse des ESP', pw.usb_host ? 'Rechner / Handy erkannt' : 'nichts angesteckt'],
+    pw.bench ? ['Prüfplatz', 'an' + mut('schläft nie, schaltet nie wegen Akku ab')] : null]);
   const lt = d.led_test;
   $('#ledTestTxt').innerHTML = lt.active ? `Jetzt sollte <b>${esc(lt.led)}</b> <b>${esc(lt.color)}</b> leuchten.` : 'Der LED-Test lässt jede LED nacheinander rot, grün und blau leuchten, danach die Board-LED.';
   const y = d.sys;
@@ -809,7 +858,6 @@ function show(t) {
   if (t !== tab) fwJustChecked = false;
   tab = t; $$('nav button').forEach(b => b.classList.toggle('act', b.dataset.t === t));
   $$('main section').forEach(s => s.classList.toggle('hide', s.id !== 't-' + t));
-  $('#saveBar').style.display = (t === 'settings' && dirty) ? 'block' : 'none';
   if (t === 'files') loadFiles().catch(e => toast(e.message, true));
   if (t === 'diag') { connRender(); pollDiag(true); }
   fwPlace();
@@ -827,12 +875,18 @@ $('#tabs').onclick = e => { if (e.target.dataset.t) show(e.target.dataset.t); };
 $('#recBtn').onclick = () => cmd(ST.rec ? 'rec_off' : 'rec_on');
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-cmd]'); if (b) cmd(b.dataset.cmd, b);
-  const n = e.target.closest('[data-ssid]'); if (n) { $('#form').wifi_ssid.value = n.dataset.ssid; $('#form').wifi_pass.focus(); setDirty(true); }
+  const n = e.target.closest('[data-ssid]'); if (n) { $('#form').wifi_ssid.value = n.dataset.ssid; $('#form').wifi_pass.focus(); wifiState(); }
   const d = e.target.closest('[data-del]'); if (d && confirm(`„${d.dataset.del}“ löschen?`)) API.del(d.dataset.del).then(r => { toast(r.ok ? 'Gelöscht' : r.error, !r.ok); loadFiles(); });
 });
-$('#form').addEventListener('input', () => { ranges(); setDirty(true); });
-$('#form').addEventListener('submit', e => { e.preventDefault(); save(); });
-$('#saveBtn').onclick = save; $('#undoBtn').onclick = fillForm;
+$('#form').addEventListener('input', () => { ranges(); wifiState(); });
+$('#form').addEventListener('change', e => settingChanged(e.target));   // change = losgelassen / Feld verlassen
+$('#form').addEventListener('submit', e => { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); });
+$('#form').addEventListener('keydown', e => {           // Enter in WLAN-/Passwortfeld = Knopf
+  if (e.key !== 'Enter') return;
+  if (e.target.name === 'wifi_ssid' || e.target.name === 'wifi_pass') { e.preventDefault(); if (!$('#wifiBtn').disabled) applyWifi(); }
+  if (e.target.name === 'admin_pass') { e.preventDefault(); applyAdmin(); }
+});
+$('#wifiBtn').onclick = applyWifi; $('#adminBtn').onclick = applyAdmin;
 $('#scanBtn').onclick = scan; $('#fwBtn').onclick = upload;
 $('#serBtn').onclick = () => SER.connect();
 $('#ledTestBtn').onclick = () => cmd('ledtest');

@@ -104,16 +104,16 @@ bool settingsSet(const char* k, const char* v, bool* restart) {
   long x;
   bool rs = false;
   if (!v) v = "";
-  if      (!strcmp(k, "name"))      { copyStr(S.name, sizeof(S.name), v); rs = true; }
-  else if (!strcmp(k, "wifi_ssid")) { copyStr(S.wifiSsid, sizeof(S.wifiSsid), v); rs = true; }
+  if      (!strcmp(k, "name"))      { copyStr(S.name, sizeof(S.name), v); }
+  else if (!strcmp(k, "wifi_ssid")) { copyStr(S.wifiSsid, sizeof(S.wifiSsid), v); }
   else if (!strcmp(k, "wifi_pass")) { if (!*v) return true;            // leer = unverändert
-                                      copyStr(S.wifiPass, sizeof(S.wifiPass), v); rs = true; }
-  else if (!strcmp(k, "ws_enable")) { S.wsEnable = toBool(v); rs = true; }
+                                      copyStr(S.wifiPass, sizeof(S.wifiPass), v); }
+  else if (!strcmp(k, "ws_enable")) { S.wsEnable = toBool(v); }
   else if (!strcmp(k, "ws_url"))    { char h[64], pa[64]; uint16_t po; bool ssl;
                                       if (*v && !parseWsUrl(v, h, sizeof(h), &po, pa, sizeof(pa), &ssl)) return false;
-                                      copyStr(S.wsUrl, sizeof(S.wsUrl), v); rs = true; }
-  else if (!strcmp(k, "ws_token"))  { copyStr(S.wsToken, sizeof(S.wsToken), v); rs = true; }
-  else if (!strcmp(k, "ble"))       { S.bleEnable = toBool(v); rs = true; }
+                                      copyStr(S.wsUrl, sizeof(S.wsUrl), v); }
+  else if (!strcmp(k, "ws_token"))  { copyStr(S.wsToken, sizeof(S.wsToken), v); }
+  else if (!strcmp(k, "ble"))       { bool b = toBool(v); rs = b != S.bleEnable; S.bleEnable = b; }   // nur das braucht einen Neustart
   else if (!strcmp(k, "sd"))        { S.sdEnable = toBool(v); }
   else if (!strcmp(k, "cal"))       { S.calEnable = toBool(v); }
   else if (!strcmp(k, "rec_on_usb")){ S.recOnUsb = toBool(v); }
@@ -123,7 +123,7 @@ bool settingsSet(const char* k, const char* v, bool* restart) {
   else if (!strcmp(k, "onboard_led")) { S.onboardLed = toBool(v); }
   else if (!strcmp(k, "bench"))     { S.bench = toBool(v); }
   else if (!strcmp(k, "onboard_bright")) { if (!toInt(v, 0, 255, &x)) return false; S.onboardBright = x; }
-  else if (!strcmp(k, "tz"))        { if (!*v) return false; copyStr(S.tz, sizeof(S.tz), v); rs = true; }
+  else if (!strcmp(k, "tz"))        { if (!*v) return false; copyStr(S.tz, sizeof(S.tz), v); }
   else if (!strcmp(k, "admin_pass")){ if (!*v) return true;            // leer = unverändert
                                       if (strlen(v) < 6) return false;
                                       copyStr(S.adminPass, sizeof(S.adminPass), v); }

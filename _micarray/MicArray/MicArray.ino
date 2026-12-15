@@ -191,7 +191,7 @@ static void probeBattery() {
   ModState s = ModState::Ok;
   switch (p) {
     case BattProbe::Ok:          break;
-    case BattProbe::NoBattery:   s = ModState::Missing; strcpy(n, "kein Akku (0 V)"); break;
+    case BattProbe::NoBattery:   s = ModState::Missing; strcpy(n, "0 V – kein Akku oder Teiler"); break;
     case BattProbe::Floating:    s = ModState::Missing; strcpy(n, "Messleitung GPIO1 offen"); break;
     case BattProbe::Implausible: s = ModState::Failed; snprintf(n, sizeof(n), "unplausibel (%u mV)", (unsigned)mv); break;
   }
@@ -277,7 +277,7 @@ void setup() {
   feedLoopWDT();
 
   if (healthMayStart(M_LEDS)) {
-    healthEnter(M_LEDS); ledsBegin(); healthLeave(M_LEDS, ModState::Ok, "angesteuert – sichtbar im LED-Test");
+    healthEnter(M_LEDS); ledsBegin(); healthLeave(M_LEDS, ModState::Unverified, "melden nichts zurück – LED-Test zeigt es");
   }
   G.active = true;
   wakeMs = millis();

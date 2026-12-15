@@ -7,4 +7,7 @@
 //  Befehle vom Server (Text): {"cmd":"start"} {"cmd":"stop"} {"cmd":"sleep"} {"cmd":"status"} {"cmd":"identify"}
 void wsLinkBegin();
 void wsLinkStop();
-bool wsLinkBusy();     // true, solange der Rest einer beendeten Aufnahme noch zum Server geht
+bool wsLinkBusy();
+// Geänderte Einstellungen ohne Neustart übernehmen (Bitmaske)
+enum : uint8_t { NET_WIFI = 1, NET_SERVER = 2, NET_TZ = 4 };
+void wsLinkReconfigure(uint8_t what);     // true, solange der Rest einer beendeten Aufnahme noch zum Server geht

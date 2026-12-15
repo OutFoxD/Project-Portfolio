@@ -21,7 +21,8 @@ enum class ModState : uint8_t {
   Missing,   // nicht angeschlossen / nicht gefunden
   Failed,    // Start fehlgeschlagen, das Gerät läuft ohne dieses Modul
   Blocked,   // beim letzten Start dabei abgestürzt -> diesmal übersprungen
-  Starting   // startet gerade
+  Starting,  // startet gerade
+  Unverified // läuft, meldet aber nichts zurück (WS2812-LEDs): ob es wirklich geht, zeigt nur ein Test
 };
 
 void healthBegin();                    // ganz am Anfang von setup()

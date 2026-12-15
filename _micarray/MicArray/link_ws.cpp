@@ -90,10 +90,14 @@ static bool radioMode(wifi_mode_t m) {
   return ok;
 }
 
+static volatile uint8_t reconf = 0;         // von wsLinkReconfigure(), abgearbeitet im WLAN-Task
+static portMUX_TYPE reconfMux = portMUX_INITIALIZER_UNLOCKED;
+static uint8_t takeReconf() { portENTER_CRITICAL(&reconfMux); uint8_t r = reconf; reconf = 0; portEXIT_CRITICAL(&reconfMux); return r; }
+
 static void netTask(void*) {
   WiFi.persistent(false);                     // Zugangsdaten liegen in unseren Einstellungen
   WiFi.setHostname(hostName());
-  bool apOn = false, staOn = false, services = false, wsOn = false, webOn = false;
+  bool apOn = false, staOn = false, services = false, wsOn = false, webOn = false, wsPending = false;
   const uint32_t frames = BLOCK_FRAMES;
   uint8_t* pkt = (uint8_t*)bigAlloc(sizeof(PacketHeader) + frames * NUM_CH * 2);   // fehlt: WLAN geht, Audio-Versand nicht
   int16_t* pcm = pkt ? (int16_t*)(pkt + sizeof(PacketHeader)) : nullptr;
@@ -104,6 +108,16 @@ static void netTask(void*) {
   uint32_t lastStatus = 0;
 
   while (runNet) {
+    // ---- geänderte Einstellungen übernehmen ----
+    uint8_t rc = takeReconf();
+    if ((rc & (NET_WIFI | NET_SERVER)) && wsOn) { ws.disconnect(); wsOn = false; G.cloud = false; }
+    if ((rc & NET_WIFI) && staOn) {
+      WiFi.disconnect(false);                 // mit den neuen Zugangsdaten neu verbinden (unten)
+      staOn = false; G.wifiUp = false;
+      dlog("# WLAN: neue Zugangsdaten – verbinde mit \"%s\"\n", S.wifiSsid);
+    }
+    if (rc & (NET_WIFI | NET_SERVER)) wsPending = true;     // Server neu verbinden, sobald das WLAN steht
+    if ((rc & NET_TZ) && services) configTzTime(S.tz, "pool.ntp.org", "time.google.com");
     // ---- Einrichtungs-WLAN auf/zu ----
     if (healthState(M_WIFI) == ModState::Failed) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
     if (G.setupMode && !apOn) {
@@ -139,8 +153,9 @@ static void netTask(void*) {
       ArduinoOTA.setHostname(hostName());
       ArduinoOTA.setPassword(adminPassword());
       ArduinoOTA.begin();
-      wsOn = startWs();
+      wsOn = startWs(); wsPending = false;
     }
+    if (up && services && wsPending) { wsPending = false; wsOn = startWs(); }
     if (services) ArduinoOTA.handle();
     if (wsOn) ws.loop();
     if (!up) G.cloud = false;
@@ -218,6 +233,11 @@ static void netTask(void*) {
   vTaskDelete(nullptr);
 }
 
+void wsLinkReconfigure(uint8_t what) {
+  portENTER_CRITICAL(&reconfMux); reconf |= what; portEXIT_CRITICAL(&reconfMux);
+  if ((what & NET_TZ) && !netHandle) { setenv("TZ", S.tz, 1); tzset(); }
+}
+
 void wsLinkBegin() {
   runNet = true;
   xTaskCreatePinnedToCore(netTask, "net", 8192, nullptr, 3, &netHandle, 0);
@@ -230,6 +250,7 @@ void wsLinkStop() {
   for (int i = 0; i < 100 && netHandle; i++) delay(20);
 }
 #else
+void wsLinkReconfigure(uint8_t) {}
 void wsLinkBegin() {}
 void wsLinkStop() {}
 bool wsLinkBusy() { return false; }

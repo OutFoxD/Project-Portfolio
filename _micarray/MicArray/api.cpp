@@ -10,6 +10,7 @@
 #include "power.h"
 #include "pins.h"
 #include "health.h"
+#include "link_ws.h"
 #include <WiFi.h>
 #include <esp_system.h>
 
@@ -80,8 +81,15 @@ size_t apiFinishSettings(bool ok, bool restart, const char* badKey, char* out, s
     return snprintf(out, len, "{\"ok\":false,\"error\":\"Ungültiger Wert\",\"key\":%s}", k);
   }
   backupTaken = false;
+  // Alles wirkt sofort, ohne Neustart (nur Bluetooth an/aus braucht einen): WLAN, Server und Zeitzone
+  // übernimmt der WLAN-Task, die LEDs und das Schlafen lesen S laufend.
+  uint8_t net = 0;
+  if (strcmp(backup.wifiSsid, S.wifiSsid) || strcmp(backup.wifiPass, S.wifiPass)) net |= NET_WIFI;
+  if (backup.wsEnable != S.wsEnable || strcmp(backup.wsUrl, S.wsUrl) || strcmp(backup.wsToken, S.wsToken)) net |= NET_SERVER;
+  if (strcmp(backup.tz, S.tz)) net |= NET_TZ;
   settingsSave();
-  imuSetTapThreshold(S.tap);                     // sofort wirksam; LEDs lesen S laufend
+  imuSetTapThreshold(S.tap);
+  if (net) wsLinkReconfigure(net);
   if (restart) requestRestart("Einstellungen");
   return snprintf(out, len, "{\"ok\":true,\"restart\":%s}", tf(restart));
 }
@@ -190,6 +198,11 @@ static void hint(DiagView& v, const char* fmt, ...) {
   va_list ap; va_start(ap, fmt); vsnprintf(v.hints[v.nh++], sizeof(v.hints[0]), fmt, ap); va_end(ap);
 }
 
+// liefert dieses Mic überhaupt Ton? (auch wenn er auffällig ist: zu leise, übersteuert …)
+static bool micDelivers(const char* st) {
+  return strcmp(st, "aus") && strcmp(st, "keine Daten") && strcmp(st, "kein Takt") && strcmp(st, "stumm") && strcmp(st, "klemmt");
+}
+
 static void diagEvaluate(DiagView& v, bool imuOk, uint8_t imuId, const uint8_t* i2c, int ni2c, bool scanned) {
   v.have = audioDiag(&v.a);
   v.age = v.have ? millis() - v.a.ms : 0;
@@ -261,6 +274,23 @@ static void diagEvaluate(DiagView& v, bool imuOk, uint8_t imuId, const uint8_t* 
   }
 }
 
+// Zustand eines Bauteils für die Anzeige. Mikrofone: Der laufende I2S-Bus allein heißt nicht „ok“ –
+// es zählt, ob die Mics auch Ton liefern.
+static void modView(Mod m, const DiagView& v, const char** state, const char** note, char* buf, size_t len) {
+  *state = healthStateName(healthState(m));
+  *note = healthNote(m);
+  if (m != M_AUDIO || !healthOk(M_AUDIO) || !v.a.running) return;
+  int alive = 0, good = 0;
+  for (int c = 0; c < NUM_CH; c++) {
+    if (!strcmp(v.state[c], "ok")) good++;
+    if (micDelivers(v.state[c])) alive++;
+  }
+  *state = good == NUM_CH ? "ok" : alive == 0 ? "fehlt" : "teilweise";
+  if (alive == 0) snprintf(buf, len, "kein Mikrofon liefert Daten");
+  else snprintf(buf, len, "%d von %d ok", good, NUM_CH);
+  *note = buf;
+}
+
 size_t apiDiag(char* out, size_t len, bool full) {
   uint8_t id; float acc[3]; bool intPin;
   bool imuOk = imuProbe(&id, acc, &intPin);
@@ -286,9 +316,10 @@ size_t apiDiag(char* out, size_t len, bool full) {
         tf(g.safe), (unsigned)g.crashes, ja, jb, tf(g.lastWasCrash), (unsigned long)g.boots);
     add("\"modules\":[");
     for (int m = 0; m < M_COUNT; m++) {
-      char jn[80], jo[80]; jstr(jn, sizeof(jn), healthName((Mod)m)); jstr(jo, sizeof(jo), healthNote((Mod)m));
-      add("%s{\"key\":\"%s\",\"name\":%s,\"state\":\"%s\",\"note\":%s}", m ? "," : "", healthKey((Mod)m), jn,
-          healthStateName(healthState((Mod)m)), jo);
+      const char* state; const char* note; char sum[56];
+      modView((Mod)m, v, &state, &note, sum, sizeof(sum));
+      char jn[80], jo[80]; jstr(jn, sizeof(jn), healthName((Mod)m)); jstr(jo, sizeof(jo), note);
+      add("%s{\"key\":\"%s\",\"name\":%s,\"state\":\"%s\",\"note\":%s}", m ? "," : "", healthKey((Mod)m), jn, state, jo);
     }
     add("],");
   }
@@ -350,8 +381,11 @@ size_t apiDiagText(char* out, size_t len) {
   };
   add("# ---- MicArray Diagnose (Firmware %s / %s, läuft seit %lu s, Start: %s) ----\n", FW_VERSION, healthFirmwareId(),
       (unsigned long)(millis() / 1000), resetName());
-  for (int m = 0; m < M_COUNT; m++)
-    add("# %-21s %-9s %s\n", healthName((Mod)m), healthStateName(healthState((Mod)m)), healthNote((Mod)m));
+  for (int m = 0; m < M_COUNT; m++) {
+    const char* state; const char* note; char sum[56];
+    modView((Mod)m, v, &state, &note, sum, sizeof(sum));
+    add("# %-21s %-9s %s\n", healthName((Mod)m), state, note);
+  }
   for (int b = 0; b < 2; b++)
     add("# I2S%d: %s  (%lu Blöcke, %lu Zeitüberschreitungen)\n", b, v.busOk[b] ? "läuft" : "FEHLER",
         (unsigned long)v.a.reads[b], (unsigned long)v.a.fails[b]);

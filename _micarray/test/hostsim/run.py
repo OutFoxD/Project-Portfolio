@@ -83,7 +83,8 @@ def alles_da():
     b = Dev().boot(cmds=DIAG)
     check(b.kind == "ran", "läuft nicht durch", b)
     check(b.has("Firmware 2.") and b.has("gestartet"), "keine Startmeldung", b)
-    for k in ("audio", "imu", "leds", "ble", "batt"): check(b.mod(k)["state"] == "ok", f"{k} nicht ok", b)
+    for k in ("audio", "imu", "ble", "batt"): check(b.mod(k)["state"] == "ok", f"{k} nicht ok: {b.mod(k)}", b)
+    check(b.mod("leds")["state"] == "ungeprüft", "LEDs melden nichts zurück – dürfen nicht 'ok' heißen", b)
     check(b.mod("wifi")["state"] == "ok", "WLAN nicht gestartet", b)
     check(not b.diag()["guard"]["safe"] and b.diag()["guard"]["blocked"] == "", "Wächter meldet etwas", b)
     check(all(m["state"] == "ok" for m in b.diag()["audio"]["mics"]), "Mics nicht ok", b)
@@ -94,6 +95,7 @@ def nichts_angeschlossen():
     b = Dev().boot("no_imu,no_mics,ble_fail,wifi_fail,adc_float,bus1_noclk", run_ms=5000, cmds=DIAG + "|3000:REC ON|3500:SLEEP")
     check(b.kind == "ran", "Absturz oder Schlaf ohne Weckquelle", b)
     check(b.mod("imu")["state"] == "fehlt" and b.mod("ble")["state"] == "Fehler", "Zustände falsch", b)
+    check(b.mod("audio")["state"] == "fehlt" and "kein Mikrofon" in b.mod("audio")["note"], "ohne Mics: Mikrofone nicht als fehlend gemeldet: " + str(b.mod("audio")), b)
     check(b.mod("wifi")["state"] == "Fehler", "WLAN-Fehler nicht gemeldet", b)
     check(b.mod("batt")["state"] == "fehlt" and "offen" in b.mod("batt")["note"], "offene Akkumessung nicht erkannt", b)
     check(b.has("Schlafen aus: ohne BMI160"), "Schlafen nicht abgeschaltet", b)
@@ -205,7 +207,7 @@ def akkumessung_offen():
 @scenario
 def akku_ohne_akku():
     b = Dev().boot("nobatt,usbhost:0", cmds=DIAG)
-    check(b.kind == "ran" and b.mod("batt")["note"] == "kein Akku (0 V)", "kein Akku", b)
+    check(b.kind == "ran" and b.mod("batt")["note"].startswith("0 V"), "kein Akku", b)
 
 @scenario
 def stille_schlafen_und_aufwachen():
@@ -227,6 +229,24 @@ def pruefweckruf_mit_ladegeraet():
     check(b.kind == "sleep" and "timer=1" in b.detail, "mit Ladegerät: kein Prüf-Weckruf", b)
     b = d.boot("usbhost:0,vbus", wake="timer")
     check(b.kind == "sleep" and float(re.search(r"t=(\d+)", b.detail).group(1)) < 1500, "Prüf-Weckruf schläft nicht gleich weiter", b)
+
+@scenario
+def einstellungen_wirken_ohne_neustart():
+    d = Dev()
+    b = d.boot("", run_ms=6000, cmds="1000:@set name=Gatz|1300:@set wifi_ssid=Heim&wifi_pass=geheim123|2200:@set wifi_ssid=Buero&wifi_pass=anders456"
+                                      "|2600:@set ws_enable=1&ws_url=ws%3A%2F%2F10.0.0.2%3A8765%2Faudio&ws_token=abc|2900:@set tz=CET-1|3200:@set idle_min=7&bench=1"
+                                      "|3500:@settings|3700:DIAG")
+    check(b.kind == "ran", "Neustart oder Absturz durch Einstellungen", b)
+    sets = b.replies["set"]
+    check(len(sets) == 6 and all(r["ok"] and not r["restart"] for r in sets), f"Einstellungen brauchten einen Neustart: {sets}", b)
+    c = b.replies["settings"][0]
+    check(c["name"] == "Gatz" and c["wifi_ssid"] == "Buero" and c["ws_enable"] and c["idle_min"] == 7 and c["bench"], f"nicht übernommen: {c}", b)
+    check(b.has('neue Zugangsdaten – verbinde mit "Buero"'), "WLAN-Wechsel nicht übernommen", b)
+    b = d.boot("", run_ms=3000, cmds="1000:@set ble=0")
+    check(b.kind == "restart" and b.replies["set"][0]["restart"], "Bluetooth aus: Neustart erwartet", b)
+    b = d.boot("", cmds="1000:@settings|1100:@diag")
+    check(b.kind == "ran" and b.replies["settings"][0]["name"] == "Gatz", "Einstellungen nach Neustart weg", b)
+    check(b.mod("ble")["state"] == "aus", "Bluetooth nach dem Abschalten nicht aus", b)
 
 @scenario
 def befehle_und_diagnose_text():

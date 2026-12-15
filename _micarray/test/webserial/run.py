@@ -43,7 +43,7 @@ def real_ewt():
 
 async def scenario(b, name, fake, steps, expect, ua=None, mobile=False, real=False, init=None):
     fake = dict(fake); fake.setdefault("replies", {})
-    fake["replies"].update({"info": info, "status": status, "settings": settings})
+    fake["replies"].update({"info": info, "status": status, "settings": settings, "set": {"ok": True, "restart": False}})
     if "diag" in fake: fake["replies"]["diag"] = fake.pop("diag")
     opts = {"viewport": {"width": 412, "height": 915}, "is_mobile": True, "has_touch": True} if mobile else {"viewport": {"width": 820, "height": 1400}}
     ctx = await b.new_context(user_agent=ua, **opts) if ua else await b.new_context(**opts)
@@ -65,12 +65,14 @@ async def scenario(b, name, fake, steps, expect, ua=None, mobile=False, real=Fal
         if s[0] == "click": await pg.click(s[1])
         elif s[0] == "wait": await pg.wait_for_timeout(s[1])
         elif s[0] == "js": await pg.evaluate(s[1])
+        elif s[0] == "fill": await pg.fill(s[1], s[2])
+        elif s[0] == "press": await pg.press(s[1], s[2])
     shot = os.path.join(tempfile.gettempdir(), f"webserial_{name}.png")
     await pg.screenshot(path=shot, full_page=True)
     res = await pg.evaluate("""() => ({ check: document.querySelector('#fwCheck').innerText, checkCls: document.querySelector('#fwCheck').className,
         fwRows: document.querySelector('#fwRows').innerText, picks: window.__picks, log: window.__log || [], inst: document.querySelector('#instBtn').innerText,
         safe: document.querySelector('#safeBanner').classList.contains('hide') ? '' : document.querySelector('#safeBanner').innerText,
-        mods: document.querySelector('#mods') ? document.querySelector('#mods').innerText : '',
+        mods: document.querySelector('#parts') ? document.querySelector('#parts').innerText : '',
         connected: document.querySelector('#serialCard').classList.contains('hide'),
         serHint: document.querySelector('#serHint').innerText, serLog: document.querySelector('#serLog').innerText, serDisabled: document.querySelector('#serBtn').disabled,
         con: document.querySelector('#con').innerText, cardInSystem: !!window.__cardInSystem, cardTop: !!window.__cardTop,
@@ -152,6 +154,23 @@ async def main():
             [("click", "#serBtn"), ("wait", 1500)],
             lambda r: [(not r["connected"], "verbunden trotz hängendem Öffnen"), ("„Gerät öffnen“ antwortet nicht" in r["serLog"], "kein Hinweis auf den hängenden Schritt: " + r["serLog"]),
                        ("erlauben" in r["serLog"], "kein Tipp zur Android-Freigabe")], init="window.__USB_MS = { open: 600, step: 400 };", **A)
+        # ---------- Einstellungen wirken sofort; Texte einmal, WLAN per Knopf ----------
+        sets = lambda r: [l for l in r["log"] if " @set " in l]
+        await scenario(b, "einstellungen_sofort", {"transport": "usb", "ids": ESP, "fw": "2.3", "elf": "d27002980", "granted": True},
+            [("wait", 900), ("click", "nav button[data-t=settings]"), ("wait", 400),
+             ("click", "input[name=bench]"), ("wait", 300),
+             ("fill", "input[name=name]", "Gatz"), ("wait", 300), ("js", "window.__before = document.querySelectorAll('x').length"),
+             ("press", "input[name=name]", "Tab"), ("wait", 300),
+             ("fill", "input[name=wifi_ssid]", "Heim"), ("fill", "input[name=wifi_pass]", "geheim12"), ("wait", 300),
+             ("click", "#wifiBtn"), ("wait", 300),
+             ("js", "const r = document.querySelector('input[name=idle_min]'); for (const v of [6,7,8,9]) { r.value = v; r.dispatchEvent(new Event('input', {bubbles:true})); } r.dispatchEvent(new Event('change', {bubbles:true}))"),
+             ("wait", 300), ("press", "input[name=name]", "Tab"), ("wait", 300)],
+            lambda r: [(sets(r) == ['> main @set bench=1', '> main @set name=Gatz', '> main @set wifi_ssid=Heim&wifi_pass=geheim12', '> main @set idle_min=9'],
+                        "gesendet wurde: " + str(sets(r)))], **dict(ua=ANDROID_UA, mobile=True), )
+        await scenario(b, "bluetooth_abbrechen", {"ids": ESP, "fw": "2.3", "elf": "d27002980", "granted": True},
+            [("wait", 900), ("click", "nav button[data-t=settings]"), ("wait", 400), ("click", "input[name=ble]"), ("wait", 300),
+             ("js", "window.__bleChecked = document.querySelector('input[name=ble]').checked")],
+            lambda r: [(not sets(r), "trotz Abbrechen gesendet: " + str(sets(r)))])
         await scenario(b, "iphone_ohne_usb", {}, [], lambda r: [("iPhone" in r["serHint"], "kein Hinweis fürs iPhone"), (r["serDisabled"], "Knopf nicht gesperrt")],
             ua=IPHONE_UA, mobile=True, init="delete Navigator.prototype.serial; delete Navigator.prototype.usb;")
         # ---------- gegen das echte ESP Web Tools: bekommt der Installer unser Gerät? ----------

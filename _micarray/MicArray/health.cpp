@@ -141,6 +141,7 @@ const char* healthStateName(ModState s) {
     case ModState::Failed:   return "Fehler";
     case ModState::Blocked:  return "gesperrt";
     case ModState::Starting: return "startet";
+    case ModState::Unverified: return "ungeprüft";
     default:                 return "aus";
   }
 }
