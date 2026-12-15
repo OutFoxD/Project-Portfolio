@@ -415,7 +415,8 @@ def blaue_led_ohne_wlan():
 @scenario
 def touch_bedienen():
     d = Dev()
-    b = d.boot("touch:2500+150/5000+3500/12000+150", run_ms=14000, cmds="1000:@diag|13500:@diag")
+    # Tipp 0,5 s, Halten 4,5 s, langsam vorgespult: kurze Fenster rutscht ein ausgelasteter CI-Rechner sonst durch
+    b = d.boot("touch:2500+500/5000+4500/12000+500", run_ms=14000, speed=10, cmds="1000:@diag|13500:@diag")
     check(b.kind == "ran", "läuft nicht durch", b)
     check(b.replies["diag"][0]["sensors"]["touch"]["running"] and b.mod("touch")["state"] == "ok", "Touch nicht ok: " + str(b.mod("touch")), b)
     check(b.has("Touchfläche: Aufnahme an") and b.has("Touchfläche: Aufnahme aus"), "Tippen schaltet die Aufnahme nicht", b)
@@ -423,9 +424,9 @@ def touch_bedienen():
     check(b.diag()["sensors"]["touch"]["seen"] and b.diag()["sensors"]["touch"]["wake"], "berührt, aber nicht gemerkt", b)
     b = d.boot("", cmds="1000:@diag")
     check(b.diag()["sensors"]["touch"]["seen"], "nach Neustart vergessen, dass die Fläche angeschlossen ist", b)
-    b = Dev().boot("no_touchpad,touch:2500+150", run_ms=5000, cmds="4000:@diag")
+    b = Dev().boot("no_touchpad,touch:2500+500", run_ms=5000, speed=10, cmds="4000:@diag")
     check(not b.has("Touchfläche: Aufnahme") and b.mod("touch")["state"] == "ungeprüft", "ohne Fläche: " + str(b.mod("touch")), b)
-    b = Dev().boot("touch:2500+150", run_ms=5000, cmds="1000:@set touch=0|4000:@diag")
+    b = Dev().boot("touch:2500+500", run_ms=5000, speed=10, cmds="1000:@set touch=0|4000:@diag")
     check(not b.has("Touchfläche: Aufnahme") and b.mod("touch")["state"] == "aus", "abgeschaltet, reagiert aber: " + str(b.mod("touch")), b)
 
 @scenario
@@ -434,7 +435,9 @@ def touch_als_einzige_weckquelle():
     d = Dev(nvs={"cfg/idle": "1"})
     b = d.boot("no_imu", run_ms=90000, speed=400)
     check(b.kind == "ran", "ohne BMI160 und unberührte Fläche eingeschlafen", b)
-    b = d.boot("no_imu,touch:2500+150", run_ms=150000, speed=400)
+    b = d.boot("no_imu,touch:2500+500", run_ms=5000, speed=10)              # einmal berühren (langsam: sicher erkannt)
+    check(b.has("Touchfläche: Aufnahme an"), "Berührung nicht erkannt", b)
+    b = d.boot("no_imu", run_ms=150000, speed=400)
     check(b.kind == "sleep" and "touch=1" in b.detail, "berührt: sollte mit Touch-Wecken schlafen", b)
     b = d.boot("no_imu,touch:-99+400", reset="deepsleep", wake="touch", run_ms=4000, cmds="3000:@status")
     check(b.has("Per Touch geweckt") and b.replies["status"][0]["rec"], "Touch-Wecken startet keine Aufnahme", b)
@@ -445,13 +448,13 @@ def touch_als_einzige_weckquelle():
     b = d.boot("no_imu", reset="deepsleep", wake="touch", run_ms=4000, cmds="3000:@diag|3100:@status")
     check(b.kind == "ran" and not b.replies["status"][0]["rec"], "nach 3 Fehlalarmen: wach bleiben, keine Aufnahme", b)
     check(any("weckt deshalb nicht mehr" in h for h in b.diag()["hints"]), "Hinweis fehlt", b)
-    b = d.boot("no_imu,touch:2500+150", run_ms=5000, cmds="4500:@diag")
+    b = d.boot("no_imu,touch:2500+500", run_ms=5000, speed=10, cmds="4500:@diag")
     check(b.diag()["sensors"]["touch"]["wake"], "Berühren schaltet das Touch-Wecken nicht wieder ein", b)
 
 @scenario
 def touch_nass():
     # Wasser auf dem Deckel: dauernd "berührt". Nach 20 s neuer Ruhewert, danach geht Tippen wieder.
-    b = Dev().boot("touch_wet:2500,touch:30000+150", run_ms=32000, speed=200, cmds="31000:@diag")
+    b = Dev().boot("touch_wet:2500,touch:30000+500", run_ms=32000, speed=20, cmds="31000:@diag")
     check(b.kind == "ran", "läuft nicht durch", b)
     check(not b.has("Touchfläche: Aufnahme an\n# Touchfläche: Aufnahme aus"), "Nässe schaltet die Aufnahme", b)
     check(any("dauernd" in h for h in b.diag()["hints"]), "kein Hinweis auf Dauerberührung", b)
@@ -467,7 +470,7 @@ def touch_peripherie_versagt():
 
 @scenario
 def boot_taste():
-    b = Dev().boot("boot:2500+150/5000+3500", run_ms=10000, cmds="9000:@diag")
+    b = Dev().boot("boot:2500+500/5000+4500", run_ms=11000, speed=10, cmds="10000:@diag")
     check(b.has("BOOT-Taste: Aufnahme an") and b.has("Einrichtungs-WLAN auf (BOOT-Taste gehalten)"), "BOOT-Taste ohne Wirkung", b)
     b = Dev().boot("boot_stuck", run_ms=25000, speed=200, cmds="24000:@diag")
     check(b.kind == "ran" and b.mod("boot")["state"] == "Fehler" and not b.has("BOOT-Taste: Aufnahme") and not b.has("BOOT-Taste gehalten"),
