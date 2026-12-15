@@ -1,6 +1,15 @@
 {
- "latest": "2.6.0",
+ "latest": "2.6.1",
  "versions": [
+  {
+   "version": "2.6.1",
+   "build": "757097a",
+   "date": "2026-12-15",
+   "elf": "432e7e8e3",
+   "size": 1727392,
+   "manifest": "firmware/v/2.6.1/manifest.json?v=757097a",
+   "bin": "firmware/v/2.6.1/MicArray.ino.bin?v=757097a"
+  },
   {
    "version": "2.6.0",
    "build": "e23530f",
@@ -30,6 +39,15 @@
   }
  ],
  "changelog": [
+  {
+   "version": "2.6.1",
+   "changes": [
+    "Klatsch-Kalibrierung klappt im echten Zimmer: Ein lauter Klatscher mit Nachhall wurde bisher meist gar nicht erkannt oder als „kein sauberer Klatscher“ abgelehnt. Ausgewertet wird jetzt nur der Direktschall (die ersten 3 ms), auch für den Pegelabgleich.",
+    "Wird ein Klatscher nicht genommen, steht der Grund auf der Status-Seite unter „Wartet auf den Kalibrier-Klatscher“.",
+    "Kein Knacken mehr im Takt des WLANs (alle ~100 ms): der Funk schläft nicht mehr zwischen den Beacons und sendet mit weniger Leistung (11 statt 19,5 dBm). Mit Bluetooth bleibt der Modem-Schlaf an, das verlangt die Funk-Koexistenz.",
+    "Der Pegel auf der Status-Seite läuft 4× pro Sekunde mit (lautestes Mic, Strich = Spitze, Hinweis bei Übersteuerung) statt alle 2 s."
+   ]
+  },
   {
    "version": "2.6.0",
    "changes": [
