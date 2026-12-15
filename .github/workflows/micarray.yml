@@ -82,6 +82,7 @@ jobs:
         run: |
           arduino-cli core update-index --additional-urls "$ESP32_INDEX"
           arduino-cli core install "esp32:esp32@$ESP32_CORE" --additional-urls "$ESP32_INDEX"
+          arduino-cli lib update-index                # der Index liegt im Cache und kennt sonst neuere Versionen nicht
           arduino-cli lib install "Adafruit NeoPixel@1.16.0" "WebSockets@2.7.2"   # gepinnt wie in Mic-Array
 
       - name: Keep the ESP32 core for the next run
