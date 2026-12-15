@@ -1,28 +1,29 @@
 {
   "name": "MicArray",
-  "version": "2.6.0",
+  "version": "2.6.0 (e23530f)",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "firmware/MicArray.ino.bootloader.bin",
+          "path": "firmware/MicArray.ino.bootloader.bin?v=e23530f",
           "offset": 0
         },
         {
-          "path": "firmware/MicArray.ino.partitions.bin",
+          "path": "firmware/MicArray.ino.partitions.bin?v=e23530f",
           "offset": 32768
         },
         {
-          "path": "firmware/boot_app0.bin",
+          "path": "firmware/boot_app0.bin?v=e23530f",
           "offset": 57344
         },
         {
-          "path": "firmware/MicArray.ino.bin",
+          "path": "firmware/MicArray.ino.bin?v=e23530f",
           "offset": 65536
         }
       ]
     }
-  ]
+  ],
+  "micarray_elf": "c354be91c"
 }
