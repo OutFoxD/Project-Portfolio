@@ -253,6 +253,6 @@ bool calibBegin() {
     dif[c] = (float*)ps_malloc(CAL_WIN * sizeof(float));
     if (!buf[c] || !dif[c]) { dlog("# Kalibrierung: kein Speicher (PSRAM?) – ohne Klatsch-Kalibrierung\n"); return false; }
   }
-  xTaskCreatePinnedToCore(calTask, "calib", 4096, nullptr, 2, &calHandle, 0);
+  xTaskCreatePinnedToCore(calTask, "calib", STACK_CALIB, nullptr, 2, &calHandle, 0);
   return calHandle != nullptr;
 }

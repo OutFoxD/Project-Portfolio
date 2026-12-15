@@ -31,9 +31,11 @@ int main() {
   assert(!strcmp(S.name, "Raum \"Donau\" vorne") && !strcmp(S.wifiSsid, "Buero 5G") && !strcmp(S.wifiPass, "geheim&x"));
   assert(S.idleMin == 10 && S.tap == 12 && S.led == 100 && S.bleMode == 0 && restarts == 0);   // BLE lief nicht: kein Neustart
   apiApplySettings("ble=2", js, sizeof(js)); assert(S.bleMode == 2 && restarts == 1 && strstr(js, "\"restart\":true"));
-  apiApplySettings("ble=true", js, sizeof(js)); assert(S.bleMode == 1 && restarts == 1);   // alte Seite; WLAN eingetragen -> aus
-  assert(!bleWanted(1) && bleWanted(2) && !bleWanted(0));
-  apiApplySettings("ble=7", js, sizeof(js)); assert(strstr(js, "\"ok\":false") && S.bleMode == 1);  // ungültig: abgelehnt
+  apiApplySettings("ble=1", js, sizeof(js)); assert(S.bleMode == 0 && restarts == 1);   // Seite von 2.4.1–2.4.2: "automatisch" -> aus
+  apiApplySettings("ble=true", js, sizeof(js)); assert(S.bleMode == 2 && restarts == 2);   // Seite bis 2.4.0: Schalter an -> an
+  apiApplySettings("ble=aus", js, sizeof(js)); assert(S.bleMode == 0);
+  assert(!bleWanted(1) && bleWanted(2) && !bleWanted(0));             // "automatisch" gibt es nicht mehr
+  apiApplySettings("ble=7", js, sizeof(js)); assert(strstr(js, "\"ok\":false") && S.bleMode == 0);  // ungültig: abgelehnt
   apiApplySettings("led=30&tap=99", js, sizeof(js));
   printf("2 %s\n", js);
   assert(strstr(js, "\"ok\":false") && strstr(js, "\"key\":\"tap\"") && S.led == 100 && S.tap == 12);   // nichts halb übernommen

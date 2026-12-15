@@ -62,18 +62,26 @@ static volatile float levelDb = -120.0f;
 // ---------- Diagnose ----------
 static AudioDiag diagSnap = {};
 static portMUX_TYPE diagMux = portMUX_INITIALIZER_UNLOCKED;
-static volatile uint32_t busReads[2] = {0, 0}, busFails[2] = {0, 0};
+static volatile uint32_t busReads[2] = {0, 0}, busFails[2] = {0, 0}, busOverruns[2] = {0, 0};
 bool audioDiag(AudioDiag* d) {
   portENTER_CRITICAL(&diagMux); *d = diagSnap; portEXIT_CRITICAL(&diagMux);
-  for (int b = 0; b < 2; b++) { d->reads[b] = busReads[b]; d->fails[b] = busFails[b]; }
+  for (int b = 0; b < 2; b++) { d->reads[b] = busReads[b]; d->fails[b] = busFails[b]; d->overruns[b] = busOverruns[b]; }
   d->running = running;
   return d->seq > 0;
 }
 static volatile uint32_t lastVoiceMs = 0;
 
+// DMA-Puffer voll, ältester Block verworfen (im Interrupt): nur zählen. Erst, wenn der Audio-Task gleichmäßig liest –
+// beim Start laufen die Puffer absichtlich voll (die Mics brauchen 120 ms, bevor der Task anfängt), das zählt nicht.
+static volatile bool ovfArmed = false;
+static bool IRAM_ATTR onOverrun(i2s_chan_handle_t, i2s_event_data_t*, void* bus) {
+  if (ovfArmed) busOverruns[(intptr_t)bus]++;
+  return false;
+}
+
 static bool initChannel(i2s_port_t port, i2s_role_t role, int bclk, int ws, int din, bool stereo, i2s_chan_handle_t* h) {
   i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(port, role);
-  cc.dma_desc_num = 8;
+  cc.dma_desc_num = I2S_DMA_BLOCKS;             // die DMA-Puffer liegen im internen Speicher: so wenige wie möglich
   cc.dma_frame_num = BLOCK_FRAMES;
   if (i2s_new_channel(&cc, nullptr, h) != ESP_OK) return false;
 
@@ -91,7 +99,11 @@ static bool initChannel(i2s_port_t port, i2s_role_t role, int bclk, int ws, int 
     },
   };
   if (!stereo) sc.slot_cfg.slot_mask = I2S_STD_SLOT_LEFT;
-  return i2s_channel_init_std_mode(*h, &sc) == ESP_OK;
+  if (i2s_channel_init_std_mode(*h, &sc) != ESP_OK) return false;
+  i2s_event_callbacks_t cb = {};
+  cb.on_recv_q_ovf = onOverrun;
+  i2s_channel_register_event_callback(*h, &cb, (void*)(intptr_t)(port == I2S_NUM_0 ? 0 : 1));   // nur Diagnose
+  return true;
 }
 
 static inline int16_t sat16(float v) {
@@ -140,16 +152,22 @@ void audioSetCalibration(int offset, const float trimDb[NUM_CH]) {
   calPending = true;
 }
 
-// Puffer werden beim Start angelegt (nicht im Task): fehlt Speicher, meldet audioBegin() das sofort
+// Puffer werden beim Start angelegt (nicht im Task): fehlt Speicher, meldet audioBegin() das sofort.
+// Die Arbeitspuffer (3 x 2,5 kB) liegen im PSRAM: i2s_channel_read kopiert nur aus dem DMA-Puffer hinein, und
+// 20 ms Audio sind für den Cache eine Kleinigkeit. Der interne Speicher bleibt für WLAN und Bluetooth.
 static int32_t* b0 = nullptr;
 static int32_t* b1 = nullptr;
 static int16_t* outBuf = nullptr;
 static bool rawOk = false;
+static void* workAlloc(size_t n) {
+  void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  return p ? p : heap_caps_malloc(n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
 static bool allocBuffers() {
   const size_t N = BLOCK_FRAMES;
-  if (!b0) b0 = (int32_t*)heap_caps_malloc(N * 2 * sizeof(int32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  if (!b1) b1 = (int32_t*)heap_caps_malloc(N * 2 * sizeof(int32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  if (!outBuf) outBuf = (int16_t*)heap_caps_malloc(N * NUM_CH * sizeof(int16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!b0) b0 = (int32_t*)workAlloc(N * 2 * sizeof(int32_t));
+  if (!b1) b1 = (int32_t*)workAlloc(N * 2 * sizeof(int32_t));
+  if (!outBuf) outBuf = (int16_t*)workAlloc(N * NUM_CH * sizeof(int16_t));
   if (!b0 || !b1 || !outBuf) return false;
   // Klatsch-Ringpuffer (32 kB) ins PSRAM: der interne Speicher bleibt für WLAN und Bluetooth
   rawOk = true;
@@ -200,9 +218,10 @@ static void captureTask(void*) {
   wReset();
   bool bus1Ok = true;
   const size_t bytes = N * 2 * sizeof(int32_t);
+  uint32_t settle = 0;                 // gelesene Blöcke seit dem Start: danach zählen verlorene Blöcke
 
   for (;;) {
-    if (!running) { vTaskDelay(pdMS_TO_TICKS(20)); continue; }
+    if (!running) { settle = 0; vTaskDelay(pdMS_TO_TICKS(20)); continue; }
     size_t r0 = 0, r1 = 0;
     if (i2s_channel_read(rx0, b0, bytes, &r0, 200) != ESP_OK || r0 < bytes) { busFails[0]++; wFail[0]++; continue; }
     busReads[0]++;
@@ -212,6 +231,7 @@ static void captureTask(void*) {
       if (r1 < bytes) memset((uint8_t*)b1 + r1, 0, bytes - r1);
       busFails[1]++; wFail[1]++; bus1Ok = false;
     } else { busReads[1]++; bus1Ok = true; }
+    if (!ovfArmed && ++settle >= 2 * I2S_DMA_BLOCKS) ovfArmed = true;   // Rückstand vom Start ist abgearbeitet
 
     if (calPending) {                  // neue Kalibrierung ab diesem Block
       for (int c = 0; c < NUM_CH; c++) delay[c] = pendDelay[c];
@@ -330,7 +350,7 @@ bool audioBegin(const char** why) {
   delay(120);                                   // INMP441 brauchen ~85 ms nach Taktstart
   if (!allocBuffers()) { *why = "kein Speicher für die Audio-Puffer"; audioStop(); return false; }
   running = true;
-  if (!captureHandle && xTaskCreatePinnedToCore(captureTask, "capture", 6144, nullptr, 20, &captureHandle, 1) != pdPASS) {
+  if (!captureHandle && xTaskCreatePinnedToCore(captureTask, "capture", STACK_CAPTURE, nullptr, 20, &captureHandle, 1) != pdPASS) {
     captureHandle = nullptr; running = false; *why = "Audio-Task startet nicht"; audioStop(); return false;
   }
   return true;
@@ -338,6 +358,7 @@ bool audioBegin(const char** why) {
 
 void audioStop() {
   running = false;
+  ovfArmed = false;
   delay(30);
   if (rx0) { i2s_channel_disable(rx0); i2s_del_channel(rx0); rx0 = nullptr; }
   if (rx1) { i2s_channel_disable(rx1); i2s_del_channel(rx1); rx1 = nullptr; }

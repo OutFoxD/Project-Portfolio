@@ -104,7 +104,7 @@ static void bleTask(void*) {
 }
 
 void bleLinkBegin() {
-  if (!bleWanted()) return;                       // aus oder "automatisch" mit eingetragenem WLAN
+  if (!bleWanted()) return;                       // in den Einstellungen aus (Voreinstellung)
   // Schlägt der Start fehl (z. B. zu wenig Speicher), läuft das Gerät ohne Bluetooth weiter
   if (!BLEDevice::init(deviceId())) {
     G.bleState = -1;
@@ -135,7 +135,7 @@ void bleLinkBegin() {
   adv->setScanResponse(true);
   BLEDevice::startAdvertising();
   G.bleState = 1;
-  xTaskCreatePinnedToCore(bleTask, "ble", 6144, nullptr, 3, nullptr, 0);
+  xTaskCreatePinnedToCore(bleTask, "ble", STACK_BLE, nullptr, 3, nullptr, 0);
 }
 #else
 void bleLinkBegin() {}

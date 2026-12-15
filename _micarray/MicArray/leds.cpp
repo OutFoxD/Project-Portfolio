@@ -117,7 +117,7 @@ void ledsBegin() {
   onboard.show();
 #endif
   enabled = true;
-  xTaskCreatePinnedToCore(ledTask, "leds", 3072, nullptr, 2, nullptr, 1);
+  xTaskCreatePinnedToCore(ledTask, "leds", STACK_LEDS, nullptr, 2, nullptr, 1);
 }
 
 void ledsOff() {

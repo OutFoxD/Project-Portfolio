@@ -208,8 +208,8 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
         <div class="sw"><div>Auf SD-Karte speichern</div><input type="checkbox" name="sd"></div>
         <div class="sw"><div>Klatsch-Kalibrierung<small>bei der ersten Aufnahme nach dem Aufwachen</small></div><input type="checkbox" name="cal"></div>
         <div class="sw"><div>Aufnahme beim Einstecken von USB starten</div><input type="checkbox" name="rec_on_usb"></div>
-        <label class="f">Bluetooth (BLE) <small>Audio an Handy/Rechner ohne WLAN. Braucht viel Arbeitsspeicher – mit WLAN zusammen fehlt er für die Verbindungen.</small></label>
-        <select name="ble"><option value="1">automatisch – nur, wenn kein WLAN eingetragen ist</option><option value="2">immer (wenig Speicher fürs WLAN)</option><option value="0">aus</option></select>
+        <label class="f">Bluetooth (BLE) <small>Audio an Handy/Rechner ohne WLAN. Braucht fast den ganzen freien Arbeitsspeicher: Einrichtungs-WLAN und WLAN brechen dann ab. Nur einschalten, wenn du es wirklich brauchst.</small></label>
+        <select name="ble"><option value="0">aus (empfohlen)</option><option value="2">an – Einrichtungs-WLAN und WLAN können abbrechen</option></select>
         <div class="sw"><div>Prüfplatz<small>nie schlafen und nie wegen leerem Akku abschalten – zum Testen ohne Akku oder Sensor</small></div><input type="checkbox" name="bench"></div>
         <label class="f">Ausschalten nach <span id="idleV"></span> <small>Stille und keine Bewegung</small></label>
         <input type="range" name="idle_min" min="0" max="60" step="1">
@@ -317,6 +317,9 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 
 // ---------------- Verbindung: HTTP (vom Gerät) oder USB (Web Serial) ----------------
 async function http(path, opts) {
+  // Ändernde Anfragen (POST) tragen X-MicArray: daran erkennt das Gerät, dass sie von seiner eigenen Seite kommen
+  // und nicht von einer fremden Webseite im selben Browser (Schutz vor CSRF, ab Firmware 2.4.4).
+  if (opts && opts.method === 'POST') opts = { ...opts, headers: { ...(opts.headers || {}), 'X-MicArray': '1' } };
   const r = await fetch(path, opts);
   let j; try { j = await r.json(); } catch (e) { j = { ok: false, error: 'HTTP ' + r.status }; }
   if (!r.ok && j.ok === undefined) j.ok = false;
@@ -771,7 +774,19 @@ async function poll() {
 // Schalter und Regler beim Loslassen, Texte (Name, Server, Zeitzone) einmal beim Verlassen des Felds,
 // WLAN und Admin-Passwort mit ihrem Knopf. Nichts wird bei jedem Tastendruck gesendet.
 const TEXT_KEYS = ['name', 'ws_url', 'ws_token', 'tz'];
-async function loadSettings() { try { CFG = await API.settings(); fillForm(); } catch (e) { toast(e.message, true); } }
+let BLE_OLD = false;                                  // Firmware bis 2.4.0: Bluetooth nur an/aus (an = 1)
+async function loadSettings() { try { CFG = await API.settings(); BLE_OLD = typeof CFG.ble === 'boolean'; fillForm(); } catch (e) { toast(e.message, true); } }
+// Bluetooth-Auswahl passend zur Firmware: ab 2.4.3 aus (0) / an (2). 2.4.1–2.4.2 kannten noch "automatisch" (1),
+// bis 2.4.0 gab es nur an/aus (an = 1).
+function bleFill() {
+  const el = fieldOf('ble'); if (!el || el === document.activeElement) return;
+  const cur = BLE_OLD ? (CFG.ble == 1 ? '1' : '0') : String(+CFG.ble || 0);
+  const o = [['0', 'aus (empfohlen)'], [BLE_OLD ? '1' : '2', 'an – Einrichtungs-WLAN und WLAN können abbrechen']];
+  if (!BLE_OLD && cur === '1') o.push(['1', 'automatisch (ältere Firmware)']);
+  const key = o.map(x => x[0]).join();
+  if (el.dataset.k !== key) { el.innerHTML = o.map(([v, t]) => `<option value="${v}">${t}</option>`).join(''); el.dataset.k = key; }
+  el.value = cur;
+}
 function fieldOf(k) { return $('#form').elements[k]; }
 function tick(el) {                                   // kleines „✓ gespeichert“ neben dem Feld
   const host = el.closest('.sw') ? el.closest('.sw').firstElementChild : (el.previousElementSibling && el.previousElementSibling.matches('label') ? el.previousElementSibling : null);
@@ -783,7 +798,7 @@ function tick(el) {                                   // kleines „✓ gespeich
 }
 function revert(k) {
   const el = fieldOf(k); if (!el || !(k in CFG)) return;
-  if (k === 'ble' && typeof CFG.ble === 'boolean') { el.value = CFG.ble ? '1' : '0'; return; }
+  if (k === 'ble') { bleFill(); return; }
   if (el.type === 'checkbox') el.checked = !!CFG[k]; else if (el.type !== 'password') el.value = CFG[k];
   ranges();
 }
@@ -808,10 +823,7 @@ function fillForm() {
     if (!el.name || !(el.name in CFG) || el === document.activeElement) continue;   // was gerade bearbeitet wird, bleibt
     if (el.type === 'checkbox') el.checked = !!CFG[el.name]; else if (el.type !== 'password') el.value = CFG[el.name];
   }
-  if (typeof CFG.ble === 'boolean') {                 // Firmware bis 2.4.0: nur an/aus
-    f.ble.value = CFG.ble ? '1' : '0'; f.ble.querySelector('[value="2"]').hidden = true;
-    f.ble.querySelector('[value="1"]').textContent = 'an';
-  }
+  bleFill();
   f.wifi_pass.value = ''; f.admin_pass.value = '';
   f.wifi_pass.placeholder = CFG.wifi_pass_set ? 'unverändert lassen' : '';
   $('#wpHint').textContent = CFG.wifi_pass_set ? '(gespeichert)' : '';
@@ -853,7 +865,9 @@ function settingChanged(el) {                         // Schalter, Regler, Texte
   if (el.type === 'checkbox') v = el.checked ? '1' : '0';
   else v = el.value.trim();
   if (el.type !== 'checkbox' && String(CFG[k] ?? '') === v) return;   // nichts geändert -> nichts senden
-  if (k === 'ble' && !confirm('Bluetooth umstellen? Ändert sich dadurch, ob es läuft, startet das Gerät neu.')) { revert(k); return; }
+  if (k === 'ble' && !confirm(v === '0' ? 'Bluetooth ausschalten? Läuft es gerade, startet das Gerät neu.' :
+      'Bluetooth einschalten? Es braucht fast den ganzen freien Arbeitsspeicher – das Einrichtungs-WLAN und das WLAN können ' +
+      'dann abbrechen (Handy: „Verbindungsfehler“). Das Gerät startet neu.')) { revert(k); return; }
   apply({ [k]: v }, el);
 }
 
@@ -893,7 +907,7 @@ function upload() {
   x.onload = () => { let r = {}; try { r = JSON.parse(x.responseText); } catch (e) { }
     toast(r.ok ? 'Update fertig – Neustart' : 'Update fehlgeschlagen: ' + (r.error || x.status), !r.ok); if (r.ok) setTimeout(() => location.reload(), 12000); };
   x.onerror = () => toast('Upload abgebrochen', true);
-  x.open('POST', 'update'); x.send(fd);
+  x.open('POST', 'update'); x.setRequestHeader('X-MicArray', '1'); x.send(fd);   // Kopf: Schutz vor fremden Seiten
 }
 
 function safeRender(g) {
@@ -909,12 +923,14 @@ function safeRender(g) {
 function label() {
   if (INFO.safe) safeRender({ safe: true });
   $('#lbName').textContent = INFO.name || INFO.device || 'MicArray';
-  $('#lbSsid').textContent = INFO.ap_ssid || ''; $('#lbCode').textContent = INFO.setup_code || '';
+  // Ab 2.4.4 ist der Code zufällig und entsteht beim ersten Start des WLANs – bis dahin kein Etikett (ein QR-Code ohne
+  // Passwort würde ein offenes WLAN versprechen)
+  $('#lbSsid').textContent = INFO.ap_ssid || ''; $('#lbCode').textContent = INFO.setup_code || 'entsteht beim ersten WLAN-Start';
   $('#fwV').textContent = INFO.fw || '';
-  if (window.qrcode && INFO.ap_ssid) {
+  if (window.qrcode && INFO.ap_ssid && INFO.setup_code) {
     const q = qrcode(0, 'M'); q.addData(`WIFI:T:WPA;S:${INFO.ap_ssid};P:${INFO.setup_code};;`); q.make();
     $('#qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
-  }
+  } else $('#qr').innerHTML = '';
 }
 
 // ---------------- Diagnose ----------------
@@ -948,7 +964,8 @@ function renderDiag(d) {
   const chip = st => `<span class="st ${MC[st] ?? 'warn'}">${esc(st)}</span>`;
   const mut = t => t ? ` <span class="mut">${t}</span>` : '';
   const im = d.imu, pw = d.power;
-  const busTxt = (n, b) => `I2S${n} ${b.ok ? 'läuft' : '<b style="color:var(--red)">kein Takt</b>'}`;
+  const busTxt = (n, b) => `I2S${n} ${b.ok ? 'läuft' : '<b style="color:var(--red)">kein Takt</b>'}` +
+    (b.overruns ? ` <b style="color:var(--red)">${b.overruns} Blöcke verloren</b>` : '');
   const am = mod('audio'), lm = mod('imu'), bm = mod('batt'), sn = d.sensors;   // sensors: ab Firmware 2.4
   const BLUE = { an: 'WLAN verbunden', blinkt: 'Einrichtungs-WLAN offen', blitzt: 'sucht das WLAN', schwach: 'ohne WLAN' };
   let imuTxt;
@@ -979,7 +996,10 @@ function renderDiag(d) {
       (g.crashes ? ` <span class="mut">· ${g.crashes} ${g.crashes == 1 ? 'Absturz' : 'Abstürze'} in Folge</span>` : '')],
     ['Chip', `${esc(y.chip)} rev ${y.rev} · ${y.mhz} MHz · ${y.flash_mb} MB Flash`],
     ['PSRAM', y.psram_kb ? `${y.psram_free_kb} kB frei von ${y.psram_kb} kB` : '<b style="color:var(--red)">nicht erkannt</b>'],
-    ['Arbeitsspeicher', `${y.heap_free_kb} kB frei <span class="mut">(Minimum ${y.heap_min_kb} kB)</span>`],
+    ['Arbeitsspeicher', `${y.heap_free_kb} kB frei <span class="mut">(` + (y.heap_block_kb != null ? `größter Block ${y.heap_block_kb} kB, ` : '') +
+      `Minimum ${y.heap_min_kb} kB)</span>`],
+    ...(d.stacks && d.stacks.length ? [['Stack frei', d.stacks.map(t => `${esc(t.task)} <b>${(t.free / 1024).toFixed(1)}</b>/${t.size >> 10}`).join(' · ') +
+      ' <span class="mut">kB, kleinster Rest seit dem Start</span>']] : []),
     ['WLAN', esc(y.wifi) + (y.rssi ? ` <span class="mut">${y.rssi} dBm</span>` : '')], ['Bluetooth', y.ble === 'Start fehlgeschlagen' ? '<b style="color:var(--red)">Start fehlgeschlagen</b>' : esc(y.ble)]]);
   connRender();
 }

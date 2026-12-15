@@ -1,4 +1,5 @@
 #include "api.h"
+#include "esp_heap_caps.h"
 #include "config.h"
 #include "shared.h"
 #include "settings.h"
@@ -61,7 +62,7 @@ size_t apiInfo(char* out, size_t len) {
     "{\"device\":\"%s\",\"name\":%s,\"fw\":\"%s\",\"host\":\"%s.local\",\"ap_ssid\":\"%s\",\"setup_code\":\"%s\","
     "\"ap_ip\":\"192.168.4.1\",\"channels\":%d,\"rate\":%d,\"mic_angles\":[45,135,225,315],\"mic_radius_mm\":%d,"
     "\"elf\":\"%s\",\"safe\":%s}",
-    deviceId(), name, FW_VERSION, hostName(), deviceId(), setupCode(), NUM_CH, SAMPLE_RATE,
+    deviceId(), name, FW_VERSION, hostName(), deviceId(), setupCodeShown(), NUM_CH, SAMPLE_RATE,
     (int)lroundf(MIC_RADIUS_M * 1000), healthFirmwareId(), tf(healthSafeMode()));
 }
 
@@ -109,8 +110,10 @@ void urlDecode(char* s) {
 }
 
 size_t apiApplySettings(const char* enc, char* out, size_t len) {
-  static char buf[1024];
-  strncpy(buf, enc, sizeof(buf) - 1); buf[sizeof(buf) - 1] = 0;
+  const size_t cap = 1024;
+  char* buf = (char*)bigAlloc(cap);                       // kurz, im PSRAM
+  if (!buf) return snprintf(out, len, "{\"ok\":false,\"error\":\"kein Speicher\"}");
+  strncpy(buf, enc, cap - 1); buf[cap - 1] = 0;
   bool restart = false, ok = true;
   const char* bad = nullptr;
   char* save = nullptr;
@@ -121,7 +124,9 @@ size_t apiApplySettings(const char* enc, char* out, size_t len) {
     urlDecode(tok); urlDecode(eq + 1);
     if (!apiSetOne(tok, eq + 1, &restart)) { ok = false; bad = tok; break; }
   }
-  return apiFinishSettings(ok, restart, bad, out, len);
+  size_t n = apiFinishSettings(ok, restart, bad, out, len);   // bad zeigt in buf: erst danach freigeben
+  free(buf);
+  return n;
 }
 
 // ---------------- Befehle ----------------
@@ -271,8 +276,17 @@ static void diagEvaluate(DiagView& v, bool imuOk, uint8_t imuId, const uint8_t* 
     if (v.a.corr[k] > 0.98f && v.a.rmsDb[PA[k]] > -80 && v.a.rmsDb[PB[k]] > -80 &&
         !strcmp(v.state[PA[k]], "ok") && !strcmp(v.state[PB[k]], "ok"))
       hint(v, "Mic %d und %d liefern fast dasselbe Signal – L/R-Pins prüfen.", PA[k] + 1, PB[k] + 1);
+  if (v.a.running && (v.a.overruns[0] || v.a.overruns[1]))
+    hint(v, "Audio: %lu Blöcke à 20 ms verloren (Audio-Task kam nicht hinterher). Öfter? I2S_DMA_BLOCKS in config.h erhöhen.",
+         (unsigned long)(v.a.overruns[0] > v.a.overruns[1] ? v.a.overruns[0] : v.a.overruns[1]));
   if (healthState(M_BLE) == ModState::Failed) hint(v, "Bluetooth ließ sich nicht starten – das Gerät läuft ohne BLE. Unter Einstellungen abschalten, wenn du es nicht brauchst.");
   if (healthState(M_WIFI) == ModState::Failed) hint(v, "WLAN: %s – das Gerät läuft ohne WLAN.", healthNote(M_WIFI));
+  {
+    uint32_t freeKb = ESP.getFreeHeap() >> 10;            // interner Arbeitsspeicher (WLAN, Bluetooth, Verbindungen)
+    if (freeKb < LOW_HEAP_KB)
+      hint(v, "Nur %lu kB Arbeitsspeicher frei%s – WLAN-Verbindungen können abbrechen.", (unsigned long)freeKb,
+           healthOk(M_BLE) ? ": Bluetooth belegt fast alles. Unter Einstellungen ausschalten, wenn du es nicht brauchst" : "");
+  }
   if (healthState(M_BATT) == ModState::Missing && !strcmp(healthNote(M_BATT), "Messleitung GPIO1 offen"))
     hint(v, "Akkumessung: GPIO1 hängt offen (Teiler R4/R5 fehlt?) – das Gerät schaltet deshalb nie wegen leerem Akku ab.");
   if (healthState(M_BATT) == ModState::Failed) hint(v, "Akkumessung %s – das Gerät schaltet deshalb nie wegen leerem Akku ab.", healthNote(M_BATT));
@@ -310,11 +324,25 @@ static void modView(Mod m, const DiagView& v, const char** state, const char** n
   *note = buf;
 }
 
+// Speicher für die Diagnose: größter zusammenhängender freier Block im internen Speicher (WLAN braucht Blöcke von
+// einigen kB) und je Task der kleinste freie Stack-Rest seit dem Start – zeigt, wo sich noch Speicher holen lässt.
+static uint32_t heapBlockKb() { return (uint32_t)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >> 10); }
+struct StackInfo { const char* task; uint32_t size; };
+static const StackInfo STACKS[] = {{"loopTask", STACK_LOOP}, {"capture", STACK_CAPTURE}, {"net", STACK_NET}, {"web", STACK_WEB},
+                                   {"usb", STACK_USB}, {"leds", STACK_LEDS}, {"calib", STACK_CALIB}, {"ble", STACK_BLE},
+                                   {"storage", STACK_STORAGE}};
+static bool stackFree(const StackInfo& s, uint32_t* freeBytes) {    // false: Task läuft nicht
+  TaskHandle_t h = xTaskGetHandle(s.task);
+  if (!h) return false;
+  *freeBytes = (uint32_t)uxTaskGetStackHighWaterMark(h);           // ESP-IDF: in Bytes
+  return true;
+}
+
 size_t apiDiag(char* out, size_t len, bool full) {
   uint8_t id; float acc[3]; bool intPin;
   bool imuOk = imuProbe(&id, acc, &intPin);
   uint8_t i2c[16]; int ni2c = full ? i2cScan(i2c, 16) : 0;
-  DiagView* vp = (DiagView*)malloc(sizeof(DiagView));     // Web und USB können gleichzeitig fragen
+  DiagView* vp = (DiagView*)bigAlloc(sizeof(DiagView));   // Web und USB können gleichzeitig fragen (PSRAM)
   if (!vp) return snprintf(out, len, "{\"ok\":false,\"error\":\"kein Speicher\"}");
   DiagView& v = *vp;
   diagEvaluate(v, imuOk, id, i2c, ni2c, full);
@@ -344,8 +372,8 @@ size_t apiDiag(char* out, size_t len, bool full) {
   }
   add("\"audio\":{\"running\":%s,\"age_ms\":%lu,\"rate\":%d,\"bus\":[", tf(v.a.running), (unsigned long)v.age, SAMPLE_RATE);
   for (int b = 0; b < 2; b++)
-    add("%s{\"ok\":%s,\"reads\":%lu,\"fails\":%lu,\"sd_pin\":%d}", b ? "," : "", tf(v.busOk[b]),
-        (unsigned long)v.a.reads[b], (unsigned long)v.a.fails[b], DATA_PIN[b]);
+    add("%s{\"ok\":%s,\"reads\":%lu,\"fails\":%lu,\"overruns\":%lu,\"sd_pin\":%d}", b ? "," : "", tf(v.busOk[b]),
+        (unsigned long)v.a.reads[b], (unsigned long)v.a.fails[b], (unsigned long)v.a.overruns[b], DATA_PIN[b]);
   add("],\"mics\":[");
   for (int c = 0; c < NUM_CH; c++) {
     char st[40]; jstr(st, sizeof(st), v.state[c]);
@@ -379,14 +407,23 @@ size_t apiDiag(char* out, size_t len, bool full) {
   }
   char wt[120], wj[160]; jstr(wj, sizeof(wj), wifiText(wt, sizeof(wt)));
   add("\"sys\":{\"chip\":\"%s\",\"rev\":%d,\"mhz\":%lu,\"flash_mb\":%lu,\"psram_kb\":%lu,\"psram_free_kb\":%lu,\"heap_free_kb\":%lu,\"heap_min_kb\":%lu,"
-      "\"wifi\":%s,\"ap\":%s,\"ap_clients\":%u,\"rssi\":%d,\"ble\":%s},",
+      "\"heap_block_kb\":%lu,\"wifi\":%s,\"ap\":%s,\"ap_clients\":%u,\"rssi\":%d,\"ble\":%s},",
       ESP.getChipModel(), (int)ESP.getChipRevision(), (unsigned long)ESP.getCpuFreqMHz(), (unsigned long)(ESP.getFlashChipSize() >> 20),
       (unsigned long)(ESP.getPsramSize() >> 10), (unsigned long)(ESP.getFreePsram() >> 10),
-      (unsigned long)(ESP.getFreeHeap() >> 10), (unsigned long)(ESP.getMinFreeHeap() >> 10),
+      (unsigned long)(ESP.getFreeHeap() >> 10), (unsigned long)(ESP.getMinFreeHeap() >> 10), (unsigned long)heapBlockKb(),
       wj, tf(G.apUp), (unsigned)G.apClients,
       G.wifiUp ? (int)WiFi.RSSI() : 0,
       healthState(M_BLE) == ModState::Ok ? "\"an\"" : healthState(M_BLE) == ModState::Failed ? "\"Start fehlgeschlagen\"" :
       healthState(M_BLE) == ModState::Blocked ? "\"gesperrt\"" : "\"aus\"");
+  add("\"stacks\":[");
+  {
+    int k = 0;
+    for (const StackInfo& st : STACKS) {
+      uint32_t fr;
+      if (stackFree(st, &fr)) add("%s{\"task\":\"%s\",\"size\":%lu,\"free\":%lu}", k++ ? "," : "", st.task, (unsigned long)st.size, (unsigned long)fr);
+    }
+  }
+  add("],");
   add("\"hints\":[");
   for (int i = 0; i < v.nh; i++) { char h[220]; jstr(h, sizeof(h), v.hints[i]); add("%s%s", i ? "," : "", h); }
   add("]}");
@@ -399,7 +436,7 @@ size_t apiDiagText(char* out, size_t len) {
   uint8_t id; float acc[3]; bool intPin;
   bool imuOk = imuProbe(&id, acc, &intPin);
   uint8_t i2c[16]; int ni2c = i2cScan(i2c, 16);
-  DiagView* vp = (DiagView*)malloc(sizeof(DiagView));
+  DiagView* vp = (DiagView*)bigAlloc(sizeof(DiagView));
   if (!vp) return snprintf(out, len, "# kein Speicher\n");
   DiagView& v = *vp;
   diagEvaluate(v, imuOk, id, i2c, ni2c, true);
@@ -419,8 +456,8 @@ size_t apiDiagText(char* out, size_t len) {
     add("# %s%*s %-9s %s\n", nm, chars < 21 ? 21 - chars : 0, "", state, note);
   }
   for (int b = 0; b < 2; b++)
-    add("# I2S%d: %s  (%lu Blöcke, %lu Zeitüberschreitungen)\n", b, v.busOk[b] ? "läuft" : "FEHLER",
-        (unsigned long)v.a.reads[b], (unsigned long)v.a.fails[b]);
+    add("# I2S%d: %s  (%lu Blöcke, %lu Zeitüberschreitungen, %lu verloren)\n", b, v.busOk[b] ? "läuft" : "FEHLER",
+        (unsigned long)v.a.reads[b], (unsigned long)v.a.fails[b], (unsigned long)v.a.overruns[b]);
   for (int c = 0; c < NUM_CH; c++)
     add("# Mic %d (%3d°, I2S%d %s, GPIO%d): %-12s Pegel %6.1f dBFS  Spitze %6.1f  DC %6.0f  Nullen %3.0f %%\n",
         c + 1, (int)micAngleDeg(c), micBus[c], micSlot[c] ? "R" : "L", DATA_PIN[micBus[c]], v.state[c],
@@ -439,9 +476,17 @@ size_t apiDiagText(char* out, size_t len) {
   for (int i = 0; i < ni2c; i++) add(" 0x%02X", i2c[i]);
   add("\n# Akku %u mV (GPIO1 %u mV)  Ladegerät-Pin %d  Rechner an USB %d\n",
       (unsigned)G.battMv, (unsigned)(adcUsable() ? powerAdcPinMv() : 0), digitalRead(PIN_VBUS_DET), (int)G.usbHost);
-  add("# %s rev %d, PSRAM %lu kB (%lu frei), Heap %lu kB frei, WLAN %s, Bluetooth %s\n", ESP.getChipModel(), (int)ESP.getChipRevision(),
-      (unsigned long)(ESP.getPsramSize() >> 10), (unsigned long)(ESP.getFreePsram() >> 10), (unsigned long)(ESP.getFreeHeap() >> 10),
+  add("# %s rev %d, PSRAM %lu kB (%lu frei), WLAN %s, Bluetooth %s\n", ESP.getChipModel(), (int)ESP.getChipRevision(),
+      (unsigned long)(ESP.getPsramSize() >> 10), (unsigned long)(ESP.getFreePsram() >> 10),
       wifiText(wt, sizeof(wt)), healthStateName(healthState(M_BLE)));
+  add("# Arbeitsspeicher: %lu kB frei, größter Block %lu kB, Minimum seit dem Start %lu kB\n", (unsigned long)(ESP.getFreeHeap() >> 10),
+      (unsigned long)heapBlockKb(), (unsigned long)(ESP.getMinFreeHeap() >> 10));
+  add("# Stack frei (Minimum):");
+  for (const StackInfo& st : STACKS) {
+    uint32_t fr;
+    if (stackFree(st, &fr)) add(" %s %lu/%lu", st.task, (unsigned long)fr, (unsigned long)st.size);
+  }
+  add(" Bytes\n");
   for (int i = 0; i < v.nh; i++) add("# Hinweis: %s\n", v.hints[i]);
   if (!v.nh) add("# Keine Auffälligkeiten.\n");
   add("# LED-Test: Befehl LEDTEST\n");

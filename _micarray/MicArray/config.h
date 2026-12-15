@@ -6,7 +6,7 @@
 //  übernommen und lassen sich danach im Web-Interface ändern (gespeichert im Flash).
 // =====================================================================
 
-#define FW_VERSION         "2.4.2"
+#define FW_VERSION         "2.4.4"
 #define DEVICE_NAME        "MicArray"        // Gerätekennung = DEVICE_NAME + 4 Stellen der MAC
 
 // ---------- Voreinstellungen (im Web-Interface änderbar) ----------
@@ -28,8 +28,22 @@
 #define SETUP_BOOT_MIN     5          // nach dem Einschalten (nicht nach dem Aufwachen) so lange offen
 #define WIFI_FALLBACK_S    60         // gespeichertes WLAN so lange nicht erreichbar -> Einrichtungs-WLAN öffnet sich
 #define SETUP_AUTO_IDLE_S  120        // von selbst geöffnetes: schließt erst, wenn so lange niemand drin war
+#define LOW_HEAP_KB        24         // weniger interner Arbeitsspeicher frei: Hinweis in der Diagnose
 #define STA_RETRY_AP_S     30         // bei offenem Einrichtungs-WLAN: so oft nach dem gespeicherten WLAN suchen
                                       // (dauernd suchen würde das Handy im Einrichtungs-WLAN stören)
+
+// ---------- Task-Stacks (Bytes, interner Arbeitsspeicher) ----------
+// Die Diagnose zeigt je Task den kleinsten freien Rest seit dem Start ("stacks"). Bleibt nach einer langen Aufnahme mit
+// WLAN, Web-Seite und Diagnose überall mehr als ~1,5 kB frei, kann der Wert hier kleiner werden (spart internen Speicher).
+#define STACK_CAPTURE      6144
+#define STACK_NET          8192
+#define STACK_WEB          8192
+#define STACK_USB          8192
+#define STACK_LEDS         3072
+#define STACK_CALIB        4096
+#define STACK_BLE          6144
+#define STACK_STORAGE      6144
+#define STACK_LOOP         8192       // Arduino-Voreinstellung für loop() (nur für die Anzeige)
 
 // ---------- Audio ----------
 #define SAMPLE_RATE        16000      // 16000 reicht für Transkription; 48000 für feinere Richtung
@@ -40,6 +54,9 @@
 #define HPF_HZ             100.0f     // Hochpass: Brummen, Lüftung, Tischklopfen raus (Sprache ab ~100 Hz)
 #define MIC_TRIM_DB        {0.0f, 0.0f, 0.0f, 0.0f}   // fester Abgleich je Mic (zusätzlich zur Kalibrierung)
 #define BLOCK_FRAMES       320        // 20 ms bei 16 kHz
+#define I2S_DMA_BLOCKS     6          // DMA-Puffer je I2S-Bus, je 20 ms (2,5 kB, interner Speicher): 6 = 100 ms Reserve,
+                                      // wenn der Audio-Task warten muss (z. B. während Flash geschrieben wird).
+                                      // Bis 2.4.2: 8 (10 kB mehr). Verlorene Blöcke zählt die Diagnose ("overruns").
 #define AUDIO_LOG_SECONDS  45         // Puffer im PSRAM: so lange darf das WLAN weg sein, ohne dass Audio fehlt
                                       // (4 Kanäle: 45 s = 5,8 MB von 8 MB PSRAM)
 

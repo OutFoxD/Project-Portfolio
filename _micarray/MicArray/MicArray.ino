@@ -334,8 +334,8 @@ void setup() {
   logGuard();
 
   if (healthMayStart(M_NVS)) {
-    healthEnter(M_NVS); settingsLoad(); healthLeave(M_NVS, ModState::Ok);
-  } else settingsDefaults();
+    healthEnter(M_NVS); settingsLoad(); identBegin(true); healthLeave(M_NVS, ModState::Ok);
+  } else { settingsDefaults(); identBegin(false); }
   feedLoopWDT();
 
   // Touchfläche gleich zu Beginn: nach dem Wecken per Touch muss der Finger noch aufliegen, sonst war es Störung
@@ -428,8 +428,8 @@ void setup() {
       bleLinkBegin();
       healthLeave(M_BLE, G.bleState == 1 ? ModState::Ok : ModState::Failed, G.bleState == 1 ? "" : "Start fehlgeschlagen");
     }
-  } else healthSet(M_BLE, ModState::Off, S.bleMode == 0 || !BLE_ENABLE ? "in den Einstellungen aus" :
-                   "automatisch aus: WLAN eingetragen (spart Arbeitsspeicher)");
+  } else healthSet(M_BLE, ModState::Off, !BLE_ENABLE ? "nicht eingebaut (BLE_ENABLE 0)" :
+                   "in den Einstellungen aus (braucht fast den ganzen Arbeitsspeicher)");
   feedLoopWDT();
   if (healthMayStart(M_WIFI)) {                 // der Funk startet im WLAN-Task (auch dort überwacht)
     healthSet(M_WIFI, ModState::Off, "startet im Hintergrund");
@@ -444,7 +444,8 @@ void setup() {
     dlog("# Schlafen aus: %s\n", S.bench ? "Prüfplatz" : healthSafeMode() ? "Sicherheitsmodus" :
          "ohne BMI160 und ohne (schon einmal berührte) Touchfläche ließe es sich nicht wecken");
   if (!healthSafeMode())
-    dlog("# Einrichtung: WLAN \"%s\", Code %s  ·  Web: http://%s.local (Benutzer admin)\n", deviceId(), setupCode(), hostName());
+    dlog("# Einrichtung: WLAN \"%s\", Code %s  ·  Web: http://%s.local (Benutzer admin)\n", deviceId(),
+         setupCodeShown()[0] ? setupCodeShown() : "(entsteht beim ersten WLAN-Start)", hostName());
   dlog("# Befehle: HILFE · Selbsttest: DIAG\n");
   if (reason == WakeReason::DoubleTap || reason == WakeReason::Touch) startRecording();
   if (reason == WakeReason::UsbPlugged && S.recOnUsb) startRecording();

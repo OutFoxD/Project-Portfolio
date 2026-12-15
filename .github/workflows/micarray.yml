@@ -51,7 +51,7 @@ jobs:
 
       - name: Tools for the tests
         # Chrome itself is already on the runner; Playwright only drives it
-        run: pip install --quiet numpy playwright
+        run: pip install --quiet numpy playwright websockets
 
       - name: Regenerate the page (the simulator and the browser test use it)
         run: python3 _micarray/tools/build_ui.py
@@ -82,7 +82,7 @@ jobs:
         run: |
           arduino-cli core update-index --additional-urls "$ESP32_INDEX"
           arduino-cli core install "esp32:esp32@$ESP32_CORE" --additional-urls "$ESP32_INDEX"
-          arduino-cli lib install "Adafruit NeoPixel" "WebSockets"
+          arduino-cli lib install "Adafruit NeoPixel@1.16.0" "WebSockets@2.7.2"   # gepinnt wie in Mic-Array
 
       - name: Keep the ESP32 core for the next run
         # saved right away, so a failed compile doesn't download the 1 GB core again next time

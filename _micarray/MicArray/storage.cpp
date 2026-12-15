@@ -127,7 +127,7 @@ bool storageBegin() {
     G.sdOk = false;
     dlog("# SD: keine Karte – Aufnahme nur per WLAN/BLE/USB\n");
   }
-  xTaskCreatePinnedToCore(storageTask, "storage", 6144, nullptr, 5, nullptr, 1);
+  xTaskCreatePinnedToCore(storageTask, "storage", STACK_STORAGE, nullptr, 5, nullptr, 1);
   return G.sdOk;
 }
 

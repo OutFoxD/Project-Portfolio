@@ -8,6 +8,7 @@ import argparse, gzip, json, os, pathlib, shutil
 root = pathlib.Path(__file__).resolve().parent.parent
 ap = argparse.ArgumentParser()
 ap.add_argument("--site"); ap.add_argument("--head")
+ap.add_argument("--check", action="store_true", help="nur prüfen, ob die erzeugten Dateien zum Quelltext passen (für CI)")
 args = ap.parse_args()
 def arr(name, data):
     lines = [", ".join(f"0x{b:02x}" for b in data[i:i + 20]) for i in range(0, len(data), 20)]
@@ -22,6 +23,21 @@ out = ["// Automatisch erzeugt von tools/build_ui.py – nicht von Hand ändern.
        "// Quelle: web/ui.html, web/qr.js (QR Code Generator, (c) Kazuhiko Arase, MIT-Lizenz)",
        "#pragma once", "#include <stdint.h>", "#include <stddef.h>",
        arr("UI_HTML_GZ", gzip.compress(device, 9, mtime=0)), arr("QR_JS_GZ", gzip.compress(qr, 9, mtime=0))]
+if args.check:
+    # gzip-Bytes hängen von der zlib-Version ab – verglichen wird deshalb der entpackte Inhalt, die Texte direkt
+    import re, sys
+    h = (root / "MicArray/web_ui.h").read_text()
+    def unpack(name):
+        m = re.search(r"const uint8_t " + name + r"\[\] = \{(.*?)\};", h, re.S)
+        return gzip.decompress(bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", m.group(1)))) if m else None
+    bad = [n for n, want in (("UI_HTML_GZ", device), ("QR_JS_GZ", qr)) if unpack(n) != want]
+    bad += [f for f in ("empfaenger/einstellungen.html",) if (root / f).read_text(encoding="utf-8") != ui]
+    if (root / "webtool/index.html").read_text(encoding="utf-8") != ui.replace("<!--SITE_HEAD-->", ""):
+        bad.append("webtool/index.html")
+    bad += [f for f in ("empfaenger/qr.js", "webtool/qr.js") if (root / f).read_bytes() != qr]
+    if bad:
+        print("Veraltet (python3 tools/build_ui.py ausführen und einchecken): " + ", ".join(bad)); sys.exit(1)
+    print("Erzeugte Dateien passen zum Quelltext"); sys.exit(0)
 (root / "MicArray/web_ui.h").write_text("\n".join(out))
 # lokale USB-Seite
 (root / "empfaenger/einstellungen.html").write_text(ui, encoding="utf-8")

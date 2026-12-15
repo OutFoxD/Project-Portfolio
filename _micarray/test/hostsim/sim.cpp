@@ -27,6 +27,7 @@
 #include <esp_sleep.h>
 #include <esp_app_desc.h>
 #include <driver/i2s_std.h>
+#include <WebServer.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -175,16 +176,25 @@ static void monitor() {
 // ---------------- Aufgaben ----------------
 struct TaskExit {};
 struct SimTask {
-  std::string name; std::mutex m; std::condition_variable cv; uint32_t notify = 0;
+  std::string name; std::mutex m; std::condition_variable cv; uint32_t notify = 0; std::atomic<bool> alive{true};
 };
 static thread_local SimTask* self = nullptr;
 static SimTask loopTask{"loopTask"};
+static std::mutex tasksMx;
+static std::vector<SimTask*> tasks;
 void* sim_task_self() { return self ? self : &loopTask; }
+void* sim_task_find(const char* name) {
+  if (!strcmp(name, "loopTask")) return &loopTask;
+  std::lock_guard<std::mutex> l(tasksMx);
+  for (SimTask* t : tasks) if (t->alive && t->name == name) return t;
+  return nullptr;
+}
 void* sim_task_create(void (*fn)(void*), void* arg, const char* name) {
   SimTask* t = new SimTask(); t->name = name ? name : "?";
+  { std::lock_guard<std::mutex> l(tasksMx); tasks.push_back(t); }
   std::thread([t, fn, arg]() {
     self = t;
-    try { fn(arg); } catch (TaskExit&) { return; }
+    try { fn(arg); } catch (TaskExit&) { t->alive = false; return; }
     char b[80]; snprintf(b, sizeof(b), "Task \"%s\" kehrte zurück", t->name.c_str());
     sim_crash(ESP_RST_PANIC, b);                 // auf dem ESP ein Absturz
   }).detach();
@@ -226,21 +236,69 @@ void sim_out(int port, const char* s, size_t n) {
 }
 struct Cmd { uint32_t at; std::string text; };
 static std::vector<Cmd> cmds; static size_t cmdIdx = 0; static std::string inBuf; static std::mutex inMx;
+// Eine Zeile gilt erst als erledigt, wenn die Firmware danach wieder nach Eingaben fragt (available()): dann hat sie
+// die Zeile ausgeführt. Nur "alles gelesen" reichte nicht – auf einem langsamen Rechner (GitHub) endete der Lauf
+// manchmal, bevor ein gelesener Befehl ausgeführt war (z. B. "@set ble=0" ohne Neustart, seit 2.4.1 gelegentlich).
+static bool lineOpen = false;
+// Simulierte HTTP-Anfragen (siehe mock/WebServer.h): kommen aus SIM_CMDS, der Web-Task holt sie ab
+static std::vector<SimHttpReq> httpQ; static int httpPending = 0; static std::atomic<bool> httpAp{false};
+static std::string urlDec(const std::string& x) {
+  std::string o;
+  for (size_t i = 0; i < x.size(); i++) {
+    if (x[i] == '+') o += ' ';
+    else if (x[i] == '%' && i + 2 < x.size()) { o += (char)strtol(x.substr(i + 1, 2).c_str(), nullptr, 16); i += 2; }
+    else o += x[i];
+  }
+  return o;
+}
+static void queueCmd(const std::string& t) {           // inMx gehalten
+  if (t.rfind("HTTP ", 0) != 0) { inBuf += t + "\n"; return; }
+  SimHttpReq r; std::vector<std::string> w; size_t a = 5;
+  while (a < t.size()) { size_t b = t.find(' ', a); if (b == std::string::npos) b = t.size(); if (b > a) w.push_back(t.substr(a, b - a)); a = b + 1; }
+  if (w.size() < 2) return;
+  r.method = w[0];
+  std::string p = w[1]; size_t q = p.find('?');
+  r.path = p.substr(0, q);
+  if (q != std::string::npos)
+    for (size_t i = q + 1; i < p.size();) {
+      size_t e = p.find('&', i); if (e == std::string::npos) e = p.size();
+      std::string kv = p.substr(i, e - i); size_t eq = kv.find('=');
+      if (!kv.empty()) r.args.push_back({urlDec(kv.substr(0, eq)), eq == std::string::npos ? "" : urlDec(kv.substr(eq + 1))});
+      i = e + 1;
+    }
+  for (size_t i = 2; i < w.size(); i++) {
+    if (w[i] == "hdr") r.hdr = true; else if (w[i] == "ap") r.ap = true;
+    else if (w[i] == "noauth") r.auth = false; else if (w[i] == "upload") r.upload = true;
+  }
+  httpQ.push_back(r); httpPending++;
+}
+bool sim_http_take(SimHttpReq& r) {
+  std::lock_guard<std::mutex> l(inMx);
+  while (setupDone >= 0 && cmdIdx < cmds.size() && sim_millis() >= setupDone + cmds[cmdIdx].at) queueCmd(cmds[cmdIdx++].text);
+  if (httpQ.empty()) return false;
+  r = httpQ.front(); httpQ.erase(httpQ.begin());
+  return true;
+}
+void sim_http_done() { std::lock_guard<std::mutex> l(inMx); httpPending--; lastCmdReal = realMs(); }
+void sim_http_via_ap(bool on) { httpAp = on; }
+bool sim_http_is_ap() { return httpAp; }
 int sim_in(int port) {
   if (port != 0) return -1;
   std::lock_guard<std::mutex> l(inMx);
-  while (setupDone >= 0 && cmdIdx < cmds.size() && sim_millis() >= setupDone + cmds[cmdIdx].at) inBuf += cmds[cmdIdx++].text + "\n";
+  while (setupDone >= 0 && cmdIdx < cmds.size() && sim_millis() >= setupDone + cmds[cmdIdx].at) queueCmd(cmds[cmdIdx++].text);
   if (inBuf.empty()) return -1;
   int c = (unsigned char)inBuf[0]; inBuf.erase(0, 1);
+  if (c == '\n') lineOpen = true;
   lastCmdReal = realMs();
   return c;
 }
 static bool cmdsDone() {
   std::lock_guard<std::mutex> l(inMx);
-  return cmdIdx == cmds.size() && inBuf.empty() && realMs() - lastCmdReal > 250;
+  return cmdIdx == cmds.size() && inBuf.empty() && !lineOpen && httpPending == 0 && realMs() - lastCmdReal > 250;
 }
 int SimSerial::available() { if (port_ != 0) return 0; std::lock_guard<std::mutex> l(inMx);
-  while (setupDone >= 0 && cmdIdx < cmds.size() && sim_millis() >= setupDone + cmds[cmdIdx].at) inBuf += cmds[cmdIdx++].text + "\n";
+  while (setupDone >= 0 && cmdIdx < cmds.size() && sim_millis() >= setupDone + cmds[cmdIdx].at) queueCmd(cmds[cmdIdx++].text);
+  if (lineOpen) { lineOpen = false; lastCmdReal = realMs(); }   // Zeile ausgeführt: ab jetzt zählen die 250 ms
   return (int)inBuf.size(); }
 int SimSerial::read() { return sim_in(port_); }
 bool sim_usb_host() { return sim_param("usbhost", 1) != 0; }
@@ -378,10 +436,14 @@ uint8_t TwoWire::requestFrom(int a, int n) {
 }
 
 // ---------------- I2S ----------------
-struct i2s_chan_t { int port; bool on; uint64_t due; };
+struct i2s_chan_t { int port; bool on; uint64_t due; uint32_t desc; i2s_isr_callback_t ovf; void* ctx; };
 esp_err_t i2s_new_channel(const i2s_chan_config_t* c, i2s_chan_handle_t*, i2s_chan_handle_t* rx) {
   if (sim_fail("i2s_fail")) return ESP_FAIL;
-  *rx = new i2s_chan_t{(int)c->id, false, 0}; return ESP_OK;
+  *rx = new i2s_chan_t{(int)c->id, false, 0, c->dma_desc_num, nullptr, nullptr}; return ESP_OK;
+}
+esp_err_t i2s_channel_register_event_callback(i2s_chan_handle_t h, const i2s_event_callbacks_t* cb, void* ctx) {
+  if (h->on) return ESP_FAIL;                                        // wie ESP-IDF: nur vor i2s_channel_enable
+  h->ovf = cb ? cb->on_recv_q_ovf : nullptr; h->ctx = ctx; return ESP_OK;
 }
 esp_err_t i2s_channel_init_std_mode(i2s_chan_handle_t, const i2s_std_config_t*) { return ESP_OK; }
 esp_err_t i2s_channel_enable(i2s_chan_handle_t h) { h->on = true; h->due = sim_micros(); return ESP_OK; }
@@ -393,12 +455,21 @@ esp_err_t i2s_channel_read(i2s_chan_handle_t h, void* buf, size_t n, size_t* got
   if (h->port == 1 && sim_fail("bus1_noclk")) { sim_sleep_ms(timeoutMs); return ESP_ERR_TIMEOUT; }
   long crashAt = sim_param("i2s_crash_at", -1);                     // Absturz im Audio-Task zur Laufzeit
   if (crashAt >= 0 && sim_millis() >= (uint32_t)crashAt) sim_crash(ESP_RST_PANIC, "im Audio-Task");
+  // Audio-Task hängt einmal (z. B. Flash wird geschrieben): SIM_FAIL=i2s_stall_at:<ms>,i2s_stall_ms:<ms>
+  static std::atomic<bool> stalled{false};
+  long stallAt = sim_param("i2s_stall_at", -1);
+  if (stallAt >= 0 && h->port == 0 && sim_millis() >= (uint32_t)stallAt && !stalled.exchange(true))
+    sim_sleep_ms((uint32_t)sim_param("i2s_stall_ms", 300));
   // Wie der DMA: ein Block ist fertig, wenn seine Zeit (16 kHz) um ist. Hinkt der Leser hinterher, liegen bis zu
-  // 8 Blöcke bereit (dma_desc_num) – so passt die Datenmenge zur virtuellen Zeit, auch auf einem langsamen Rechner.
+  // dma_desc_num Blöcke bereit – so passt die Datenmenge zur virtuellen Zeit, auch auf einem langsamen Rechner.
   size_t frames = n / 8;                                             // 2 Kanäle x 32 bit
   uint64_t dur = frames * 1000000ULL / 16000, now = sim_micros();
   if (h->due > now) sim_sleep_ms((uint32_t)((h->due - now) / 1000) + 1);
-  else if (now > h->due + 8 * dur) h->due = now - 8 * dur;          // DMA übergelaufen: Älteres fehlt
+  else if (now > h->due + h->desc * dur) {                           // DMA übergelaufen: Älteres fehlt
+    uint64_t lost = (now - h->due) / dur - h->desc;
+    for (uint64_t i = 0; i < lost && h->ovf; i++) h->ovf(h, nullptr, h->ctx);
+    h->due = now - h->desc * dur;
+  }
   h->due += dur;
   int32_t* p = (int32_t*)buf;
   for (size_t i = 0; i < n / 4; i++) p[i] = sim_fail("no_mics") ? 0 : (int32_t)((rand() % 4001 - 2000) * 256);

@@ -50,6 +50,15 @@ void noteActivity();
 // Großer Puffer: ins PSRAM, sonst in den internen Speicher. nullptr, wenn beides fehlt – prüfen!
 inline void* bigAlloc(size_t n) { void* p = ps_malloc(n); return p ? p : malloc(n); }
 
+// Text-Puffer für Antworten (JSON, Diagnose): wird beim ersten Gebrauch im PSRAM angelegt und bleibt. Bis 2.4.2 lagen
+// diese Puffer fest im internen Speicher (zusammen ~21 kB) – der fehlte WLAN und Bluetooth. Nur aus einem Task benutzen.
+template <size_t N> struct TextBuf {
+  static constexpr size_t size = N;
+  char* get() { if (!p_) { p_ = (char*)bigAlloc(N); if (p_) p_[0] = 0; } return p_; }
+ private:
+  char* p_ = nullptr;
+};
+
 // Log-Ausgabe über USB (wird unterdrückt, solange Audio über USB läuft)
 void dlog(const char* fmt, ...);
 

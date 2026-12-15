@@ -21,6 +21,7 @@ bool     sim_usb_host();
 void*    sim_task_create(void (*fn)(void*), void* arg, const char* name);
 [[noreturn]] void sim_task_exit();
 void*    sim_task_self();
+void*    sim_task_find(const char* name);     // laufende Aufgabe nach Namen (xTaskGetHandle)
 void     sim_notify_give(void* task);
 uint32_t sim_notify_take(bool clear, uint32_t ticks);
 void*    sim_mutex_create();

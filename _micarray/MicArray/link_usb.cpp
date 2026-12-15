@@ -14,6 +14,10 @@ static Print* out = &Serial;
 static bool fromUsb() { return out == (Print*)&Serial; }
 static bool quiet() { return fromUsb() && G.usbStream; }    // während des Audio-Stroms keine Textzeilen
 
+// Ein Antwortpuffer für alles (JSON, Diagnose-Text, GET): Befehle laufen nacheinander im USB-Task. Im PSRAM.
+static TextBuf<4096> resp;
+static const char NOMEM[] = "{\"ok\":false,\"error\":\"kein Speicher\"}";
+
 // Antwort an die Einstellungsseite (Web Serial): eine Zeile "@<tag> <json>"
 static void reply(const char* tag, const char* js) {
   if (quiet()) return;
@@ -21,18 +25,20 @@ static void reply(const char* tag, const char* js) {
 }
 
 static void handleApi(char* line) {          // "@status", "@set k=v&…", "@cmd rec_on", "@diag full", …
-  static char js[4096];
   char* arg = strchr(line, ' ');
   if (arg) *arg++ = 0; else arg = (char*)"";
   const char* tag = line + 1;
-  if      (!strcmp(tag, "status"))   apiStatus(js, sizeof(js));
-  else if (!strcmp(tag, "info"))     apiInfo(js, sizeof(js));
-  else if (!strcmp(tag, "settings")) settingsJson(js, sizeof(js));
-  else if (!strcmp(tag, "set"))      apiApplySettings(arg, js, sizeof(js));
-  else if (!strcmp(tag, "cmd"))      apiCommand(arg, js, sizeof(js));
-  else if (!strcmp(tag, "scan"))     apiScan(js, sizeof(js));
-  else if (!strcmp(tag, "diag"))     apiDiag(js, sizeof(js), !strcmp(arg, "full"));
-  else snprintf(js, sizeof(js), "{\"ok\":false,\"error\":\"unbekannt\"}");
+  char* js = resp.get();
+  const size_t n = resp.size;
+  if (!js) { reply(tag, NOMEM); return; }
+  if      (!strcmp(tag, "status"))   apiStatus(js, n);
+  else if (!strcmp(tag, "info"))     apiInfo(js, n);
+  else if (!strcmp(tag, "settings")) settingsJson(js, n);
+  else if (!strcmp(tag, "set"))      apiApplySettings(arg, js, n);
+  else if (!strcmp(tag, "cmd"))      apiCommand(arg, js, n);
+  else if (!strcmp(tag, "scan"))     apiScan(js, n);
+  else if (!strcmp(tag, "diag"))     apiDiag(js, n, !strcmp(arg, "full"));
+  else snprintf(js, n, "{\"ok\":false,\"error\":\"unbekannt\"}");
   reply(tag, js);
 }
 
@@ -51,7 +57,9 @@ static void handleLine(char* line) {
   else if (!strcmp(line, "GUARD_CLEAR")) { healthClear(); requestRestart("Startwächter zurückgesetzt"); }
   else if (!strcmp(line, "LEDTEST"))    { ledsTest(); if (!quiet()) out->printf("# LED-Test: jede LED rot, grün, blau, dann die Board-LED\n"); }
   else if (!strcmp(line, "DIAG")) {
-    static char txt[4096]; apiDiagText(txt, sizeof(txt));
+    char* txt = resp.get();
+    if (!txt) { if (!quiet()) out->printf("# Diagnose: kein Speicher\n"); return; }
+    apiDiagText(txt, resp.size);
     if (!quiet()) out->print(txt);
   }
   else if (!strcmp(line, "STATUS")) {
@@ -59,8 +67,10 @@ static void handleLine(char* line) {
     if (!quiet()) out->printf("%s\n", js);
   }
   else if (!strcmp(line, "CODE")) {
+    const char* c = setupCodeShown();
     if (!quiet()) out->printf("Einrichtungs-WLAN: %s  Code: %s  Adresse: http://192.168.4.1  "
-                              "(im Heimnetz: http://%s.local, Benutzer admin)\n", deviceId(), setupCode(), hostName());
+                              "(im Heimnetz: http://%s.local, Benutzer admin)\n", deviceId(),
+                              c[0] ? c : "noch keiner – entsteht beim ersten Start des WLANs", hostName());
   }
   else if (!strcmp(line, "HILFE") || !strcmp(line, "HELP") || !strcmp(line, "?")) {
     if (!quiet()) out->printf("# Befehle: STATUS, DIAG, LEDTEST, CODE, GET, SET <schlüssel> <wert>, REC ON/OFF, "
@@ -82,8 +92,11 @@ static void handleSet(char* line) {
 }
 
 // Zeilen von einer Buchse einsammeln und ausführen
-struct LineIn { char buf[1100]; size_t len; };
+static const size_t CMD_LINE_MAX = 1100;          // längste Befehlszeile ("@set …" mit allen Einstellungen)
+struct LineIn { char* buf; size_t len; };       // Zeilenpuffer im PSRAM (angelegt im USB-Task)
 static void pump(Stream& port, LineIn& in) {
+  if (!in.buf) in.buf = (char*)bigAlloc(CMD_LINE_MAX);
+  if (!in.buf) { while (port.available()) port.read(); return; }   // kein Speicher: Eingaben verwerfen
   while (port.available()) {
     char c = port.read();
     if (c == '\n' || c == '\r') {
@@ -91,12 +104,15 @@ static void pump(Stream& port, LineIn& in) {
         in.buf[in.len] = 0;
         out = &port;
         if (!strncasecmp(in.buf, "SET ", 4)) handleSet(in.buf);
-        else if (!strcasecmp(in.buf, "GET")) { char js[1100]; settingsJson(js, sizeof(js)); if (!quiet()) out->printf("%s\n", js); }
+        else if (!strcasecmp(in.buf, "GET")) {
+          char* js = resp.get();
+          if (!quiet()) out->printf("%s\n", js ? (settingsJson(js, resp.size), js) : NOMEM);
+        }
         else handleLine(in.buf);
         in.len = 0;
       }
     }
-    else if (in.len < sizeof(in.buf) - 1) in.buf[in.len++] = c;
+    else if (in.len < CMD_LINE_MAX - 1) in.buf[in.len++] = c;
   }
 }
 
@@ -131,5 +147,5 @@ static void usbTask(void*) {
 
 void usbLinkBegin() {
   Serial.setTxTimeoutMs(20);    // nicht hängen bleiben, wenn der PC nicht liest
-  xTaskCreatePinnedToCore(usbTask, "usb", 8192, nullptr, 4, nullptr, 1);
+  xTaskCreatePinnedToCore(usbTask, "usb", STACK_USB, nullptr, 4, nullptr, 1);
 }

@@ -77,10 +77,11 @@ SCEN = []
 def scenario(f): SCEN.append(f); return f
 
 DIAG = "1500:@diag full|1600:@status|1700:@info|1800:@settings"
+BT = {"cfg/blemode": "2"}               # Bluetooth eingeschaltet (ab 2.4.3 ab Werk aus)
 
 @scenario
 def alles_da():
-    b = Dev().boot(cmds=DIAG)
+    b = Dev(nvs=BT).boot(cmds=DIAG)
     check(b.kind == "ran", "läuft nicht durch", b)
     check(b.has("Firmware 2.") and b.has("gestartet"), "keine Startmeldung", b)
     for k in ("audio", "imu", "ble", "batt"): check(b.mod(k)["state"] == "ok", f"{k} nicht ok: {b.mod(k)}", b)
@@ -92,7 +93,7 @@ def alles_da():
 
 @scenario
 def nichts_angeschlossen():
-    b = Dev().boot("no_imu,no_mics,ble_fail,wifi_fail,adc_float,bus1_noclk,no_touchpad", run_ms=5000, cmds=DIAG + "|3000:REC ON|3500:SLEEP")
+    b = Dev(nvs=BT).boot("no_imu,no_mics,ble_fail,wifi_fail,adc_float,bus1_noclk,no_touchpad", run_ms=5000, cmds=DIAG + "|3000:REC ON|3500:SLEEP")
     check(b.kind == "ran", "Absturz oder Schlaf ohne Weckquelle", b)
     check(b.mod("imu")["state"] == "fehlt" and b.mod("ble")["state"] == "Fehler", "Zustände falsch", b)
     check(b.mod("audio")["state"] == "fehlt" and "kein Mikrofon" in b.mod("audio")["note"], "ohne Mics: Mikrofone nicht als fehlend gemeldet: " + str(b.mod("audio")), b)
@@ -117,7 +118,7 @@ def i2s_startet_nicht():
 
 @scenario
 def ble_absturz_beim_start():           # Firmware 2.2: Neustart-Schleife. Jetzt: einmal abstürzen, dann ohne BLE
-    d = Dev()
+    d = Dev(nvs=BT)
     b = d.boot("ble_crash"); check(b.kind == "crash" and "panic" in b.detail, "kein Absturz nachgestellt", b)
     b = d.boot("ble_crash,no_imu,adc_float", cmds=DIAG); check(b.kind == "ran", "Neustart-Schleife!", b)
     check(b.has("übersprungen wird Bluetooth") and b.mod("ble")["state"] == "gesperrt", "BLE nicht gesperrt", b)
@@ -131,7 +132,7 @@ def ble_absturz_beim_start():           # Firmware 2.2: Neustart-Schleife. Jetzt
 
 @scenario
 def ble_ohne_server():
-    b = Dev().boot("ble_noserver", cmds=DIAG)
+    b = Dev(nvs=BT).boot("ble_noserver", cmds=DIAG)
     check(b.kind == "ran" and b.mod("ble")["state"] == "Fehler", "createServer()=nullptr nicht abgefangen", b)
 
 @scenario
@@ -162,7 +163,7 @@ def adc_haengt():
 
 @scenario
 def ble_haengt():
-    d = Dev()
+    d = Dev(nvs=BT)
     b = d.boot("ble_hang", run_ms=60000); check(b.kind == "crash" and "task_wdt" in b.detail, "Watchdog greift nicht", b)
     b = d.boot("ble_hang"); check(b.kind == "ran", "BLE nicht gesperrt", b)
 
@@ -173,7 +174,7 @@ def wlan_haengt():
 
 @scenario
 def unterspannung_beim_wlan_start():
-    d = Dev()
+    d = Dev(nvs=BT)
     b = d.boot("wifi_brownout"); check(b.kind == "crash" and "brownout" in b.detail, "keine Unterspannung", b)
     b = d.boot("wifi_brownout", cmds=DIAG); check(b.kind == "ran", "Schleife nach Unterspannung", b)
     check(b.mod("wifi")["state"] == "gesperrt" and b.mod("ble")["state"] == "gesperrt", "Funk nicht gesperrt", b)
@@ -242,33 +243,96 @@ def einstellungen_wirken_ohne_neustart():
     c = b.replies["settings"][0]
     check(c["name"] == "Gatz" and c["wifi_ssid"] == "Buero" and c["ws_enable"] and c["idle_min"] == 7 and c["bench"], f"nicht übernommen: {c}", b)
     check(b.has('neue Zugangsdaten – verbinde mit "Buero"'), "WLAN-Wechsel nicht übernommen", b)
-    # Bluetooth "automatisch": mit eingetragenem WLAN startet es nicht mehr (Arbeitsspeicher)
     b = d.boot("", cmds="1000:@settings|1100:@diag")
     check(b.kind == "ran" and b.replies["settings"][0]["name"] == "Gatz", "Einstellungen nach Neustart weg", b)
-    check(b.mod("ble")["state"] == "aus" and "automatisch" in b.mod("ble")["note"], "BLE trotz WLAN gestartet: " + str(b.mod("ble")), b)
     b = d.boot("", run_ms=3000, cmds="1000:@set ble=2")
-    check(b.kind == "restart" and b.replies["set"][0]["restart"], "Bluetooth immer: Neustart erwartet", b)
+    check(b.kind == "restart" and b.replies["set"][0]["restart"], "Bluetooth an: Neustart erwartet", b)
     b = d.boot("", cmds="1100:@diag")
-    check(b.mod("ble")["state"] == "ok", "Bluetooth immer: läuft nicht", b)
+    check(b.mod("ble")["state"] == "ok", "Bluetooth an: läuft nicht", b)
     b = d.boot("", run_ms=3000, cmds="1000:@set ble=0")
     check(b.kind == "restart" and b.replies["set"][0]["restart"], "Bluetooth aus: Neustart erwartet", b)
     b = d.boot("", cmds="1100:@diag")
     check(b.mod("ble")["state"] == "aus" and "Einstellungen" in b.mod("ble")["note"], "Bluetooth nach dem Abschalten nicht aus", b)
 
 @scenario
-def bluetooth_automatisch():
-    # Ohne WLAN läuft Bluetooth (Audio ans Handy). Wird ein WLAN eingetragen, kein Neustart mitten in der Einrichtung –
-    # beim nächsten Start bleibt Bluetooth aus. Alte Einstellung "an" (bis 2.4.0) wird zu "automatisch".
+def bluetooth_ab_werk_aus():
+    # Mit Bluetooth blieb am Gerät 0 kB Arbeitsspeicher frei (ohne: 82 kB) – das Handy kam nicht ins Einrichtungs-WLAN.
+    # Ab 2.4.3: ab Werk aus, auch ohne eingetragenes WLAN. "Automatisch" (2.4.1–2.4.2) und der alte Schalter werden zu aus.
+    b = Dev().boot("", cmds="500:@diag|1000:@settings")
+    check(b.kind == "ran" and b.mod("ble")["state"] == "aus" and b.replies["settings"][0]["ble"] == 0, "ab Werk: Bluetooth läuft", b)
+    check(b.has("Einrichtungs-WLAN") and not any(t["task"] == "ble" for t in b.diag()["stacks"]), "Einrichtungs-WLAN fehlt oder BLE-Task läuft", b)
+    b = Dev(nvs={"cfg/blemode": "1"}).boot("", cmds="1000:@settings|1100:@diag")
+    check(b.replies["settings"][0]["ble"] == 0 and b.mod("ble")["state"] == "aus", "'automatisch' aus 2.4.1 nicht zu aus geworden", b)
+    b = Dev(nvs={"cfg/ble": "1"}).boot("", cmds="1000:@settings|1100:@diag")
+    check(b.replies["settings"][0]["ble"] == 0 and b.mod("ble")["state"] == "aus", "alter Schalter (bis 2.4.0) nicht zu aus geworden", b)
+    b = Dev(nvs=BT).boot("", cmds="1000:@settings|1100:@diag")
+    check(b.replies["settings"][0]["ble"] == 2 and b.mod("ble")["state"] == "ok", "eingeschaltetes Bluetooth nicht übernommen", b)
+
+@scenario
+def speicher_knapp():
+    # Wenig interner Arbeitsspeicher: Hinweis in der Diagnose – mit Bluetooth an der Rat, es auszuschalten
+    b = Dev(nvs=BT).boot("heap:6000", cmds="1500:@diag|1600:DIAG")
+    hints = " ".join(b.diag()["hints"])
+    check("Arbeitsspeicher" in hints and "Bluetooth" in hints, "kein Hinweis bei knappem Speicher: " + hints, b)
+    b = Dev().boot("heap:6000", cmds="1500:@diag")
+    hints = " ".join(b.diag()["hints"])
+    check("Arbeitsspeicher" in hints and "Bluetooth" not in hints, "Hinweis ohne Bluetooth falsch: " + hints, b)
+    b = Dev().boot("", cmds="1500:@diag|1600:DIAG")
+    d = b.diag()
+    check(not any("Arbeitsspeicher" in h for h in d["hints"]), "Speicher-Hinweis trotz genug Speicher", b)
+    check(d["sys"]["heap_block_kb"] > 0, "größter Block fehlt", b)
+    names = {s["task"] for s in d["stacks"]}
+    check({"loopTask", "capture", "net", "web", "usb", "leds", "calib"} <= names and "ble" not in names,
+          f"Stack-Liste falsch: {sorted(names)}", b)
+    check(all(0 < s["free"] < s["size"] for s in d["stacks"]), "Stack-Werte unplausibel", b)
+    check(b.has("# Stack frei (Minimum):") and b.has("größter Block"), "Speicher fehlt im Diagnose-Text", b)
+
+@scenario
+def audio_task_haengt_kurz():
+    # Audio-Task wartet 300 ms (z. B. Flash wird geschrieben): der DMA-Puffer (I2S_DMA_BLOCKS x 20 ms) läuft über.
+    # Die verlorenen Blöcke stehen in der Diagnose – so lässt sich am Gerät prüfen, ob die kleineren Puffer reichen.
+    b = Dev().boot("i2s_stall_at:1200,i2s_stall_ms:300", cmds="2500:@diag|2600:DIAG")
+    bus = b.diag()["audio"]["bus"]
+    check(bus[0]["overruns"] > 0, f"Überlauf nicht gezählt: {bus}", b)
+    check(any("verloren" in h for h in b.diag()["hints"]) and b.has("verloren)"), "kein Hinweis auf verlorene Blöcke", b)
+    b = Dev().boot("", cmds="2500:@diag")
+    check(all(x["overruns"] == 0 for x in b.diag()["audio"]["bus"]), "Überlauf ohne Grund", b)
+
+@scenario
+def einrichtungscode_zufaellig():
+    # Bis 2.4.3 aus der MAC berechnet (im Simulator 41815528) – die sendet das Einrichtungs-WLAN offen. Jetzt zufällig,
+    # erzeugt beim ersten Start des Funks, danach fest – auch über Werkseinstellungen hinweg.
     d = Dev()
-    b = d.boot("", run_ms=3000, cmds="500:@diag|1000:@set wifi_ssid=Heim&wifi_pass=x|2000:@settings")
-    check(b.kind == "ran" and b.replies["diag"][0]["modules"][4]["state"] == "ok", "ohne WLAN: Bluetooth läuft nicht", b)
-    check(not b.replies["set"][0]["restart"] and b.replies["settings"][0]["ble"] == 1, "WLAN eintragen darf nicht neu starten", b)
-    b = d.boot("", reset="sw", cmds="1000:@diag")
-    check(b.mod("ble")["state"] == "aus", "nach Neustart mit WLAN: Bluetooth läuft noch", b)
-    b = Dev(nvs={"cfg/ble": "1", "cfg/ssid": "Heim"}).boot("", cmds="1000:@settings|1100:@diag")
-    check(b.replies["settings"][0]["ble"] == 1 and b.mod("ble")["state"] == "aus", "alte Einstellung nicht übernommen", b)
-    b = Dev(nvs={"cfg/ble": "0"}).boot("", cmds="1000:@settings")
-    check(b.replies["settings"][0]["ble"] == 0, "alte Einstellung 'aus' verloren", b)
+    b = d.boot("", cmds="1500:@info|1600:CODE")
+    code = b.replies["info"][0]["setup_code"]
+    check(re.fullmatch(r"\d{8}", code) and code != "41815528", f"Code nicht zufällig: {code!r}", b)
+    check(b.has("Neuer Einrichtungscode: " + code) and b.has(f"offen, Code {code}") and b.has(f"Code: {code}"), "Code nicht überall derselbe", b)
+    b = d.boot("", run_ms=3000, cmds="1500:@cmd factory")
+    check(b.kind == "restart", "Werkseinstellungen starten nicht neu", b)
+    b = d.boot("", cmds="1500:@info")
+    check(b.replies["info"][0]["setup_code"] == code and not b.has("Neuer Einrichtungscode"), "Code nicht dauerhaft", b)
+    other = Dev().boot("", seed=4242, cmds="1500:@info").replies["info"][0]["setup_code"]
+    check(other != code, "zwei Geräte mit demselben Code", b)
+    b = Dev().boot("wifi_fail", cmds="1500:@info|1600:CODE")       # ohne Funk kein echter Zufall: noch keinen erzeugen
+    check(b.replies["info"][0]["setup_code"] == "" and b.has("noch keiner"), "Code ohne laufenden Funk erzeugt", b)
+
+@scenario
+def web_schutz_gegen_fremde_seiten():
+    # CSRF: ändernde Anfragen nur mit dem Kopf X-MicArray (die Seite des Geräts setzt ihn, ein fremdes Formular kann es nicht)
+    b = Dev().boot("", run_ms=6000, cmds="1500:HTTP POST /api/cmd?c=identify lan|1600:HTTP POST /api/cmd?c=identify lan hdr"
+                   "|1700:HTTP POST /api/settings?name=Fremd lan|1800:HTTP POST /api/settings?name=Eigen&led=40 lan hdr"
+                   "|1900:HTTP POST /api/cmd?c=identify ap|2000:HTTP POST /api/cmd?c=identify lan hdr noauth"
+                   "|2100:HTTP GET /api/status lan|2150:HTTP GET /api/status lan noauth|2200:HTTP GET /api/status ap noauth"
+                   "|2300:HTTP POST /api/del?f=x.wav lan|2400:@settings|2500:HTTP POST /update upload lan"
+                   "|2600:HTTP POST /update upload lan hdr")
+    h = b.replies.get("http", [])
+    want = [403, 200, 403, 200, 403, 401, 200, 401, 200, 403, 403, 200]
+    got = [x["code"] for x in h]
+    check(got == want, f"Antworten {got}, erwartet {want}", b)
+    check("X-MicArray" in h[0]["body"] and json.loads(h[1]["body"])["ok"], "Antworttexte falsch: " + str(h[:2]), b)
+    c = b.replies["settings"][0]
+    check(c["name"] == "Eigen" and c["led"] == 40, f"Einstellungen: {c}", b)
+    check(b.has("Firmware-Update") and b.kind == "restart", "Update mit Kopf nicht angenommen", b)
 
 @scenario
 def befehle_und_diagnose_text():

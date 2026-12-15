@@ -54,6 +54,8 @@ inline BaseType_t xTaskCreate(void (*fn)(void*), const char* name, uint32_t s, v
 inline void vTaskDelay(TickType_t t) { sim_sleep_ms(t ? t : 1); }
 inline void vTaskDelete(TaskHandle_t h) { if (!h || h == sim_task_self()) sim_task_exit(); }
 inline TaskHandle_t xTaskGetCurrentTaskHandle() { return sim_task_self(); }
+inline TaskHandle_t xTaskGetHandle(const char* name) { return sim_task_find(name); }
+inline uint32_t uxTaskGetStackHighWaterMark(TaskHandle_t h) { return h ? 1800 : 0; }   // Bytes (wie ESP-IDF)
 inline SemaphoreHandle_t xSemaphoreCreateMutex() { return sim_mutex_create(); }
 inline BaseType_t xSemaphoreTake(SemaphoreHandle_t m, TickType_t t) { return sim_mutex_take(m, t); }
 inline BaseType_t xSemaphoreGive(SemaphoreHandle_t m) { sim_mutex_give(m); return pdTRUE; }
@@ -181,7 +183,7 @@ public:
   uint32_t getFlashChipSize() { return 16u << 20; }
   uint32_t getPsramSize() { return sim_fail("no_psram") ? 0 : 8u << 20; }
   uint32_t getFreePsram() { return sim_fail("no_psram") ? 0 : 7u << 20; }
-  uint32_t getFreeHeap() { return 180000; }
-  uint32_t getMinFreeHeap() { return 150000; }
+  uint32_t getFreeHeap() { return (uint32_t)sim_param("heap", 180000); }       // SIM_FAIL=heap:<Bytes>: knapper Speicher
+  uint32_t getMinFreeHeap() { uint32_t f = getFreeHeap(); return f < 150000 ? f : 150000; }
 };
 extern EspClass ESP;

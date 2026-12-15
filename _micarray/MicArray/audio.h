@@ -41,6 +41,7 @@ struct AudioDiag {
   float    corr[6];           // Korrelation der Paare 1-2, 1-3, 1-4, 2-3, 2-4, 3-4
   uint32_t winFails[2];       // Zeitüberschreitungen je Bus im Messfenster
   uint32_t reads[2], fails[2];   // je Bus seit dem Start: Blöcke gelesen / Zeitüberschreitungen
+  uint32_t overruns[2];       // je Bus seit dem Start: DMA-Blöcke verloren, weil der Audio-Task zu spät las
   bool     running;
 };
 bool audioDiag(AudioDiag* d);     // false, solange noch keine Messung vorliegt

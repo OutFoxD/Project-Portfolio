@@ -2,6 +2,7 @@
 # Alle Tests auf dem PC – laufen auf GitHub vor jedem Bauen; scheitert einer, wird nichts veröffentlicht.
 #  1. Einheiten: Diagnose-Auswertung, Einstellungen, Klatsch-Kalibrierung
 #  2. Start-Simulator: die ganze Firmware mit fehlenden / versagenden Bauteilen (hostsim/run.py)
+#  3. Empfänger (empfaenger.py): hello/Token, WAV + JSON, Lücken
 set -e
 cd "$(dirname "$0")"
 FW=../MicArray
@@ -23,3 +24,5 @@ $CXX calib_test.cpp hostsim/sim.cpp -o $OUT/calib_test
 echo "== Start-Simulator"
 hostsim/build.sh
 python3 hostsim/run.py
+echo "== Empfänger"
+python3 receiver_test.py

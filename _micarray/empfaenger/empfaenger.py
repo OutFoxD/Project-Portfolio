@@ -8,7 +8,8 @@ Empfänger für das MicArray – speichert das 4-Kanal-Audio (Mic 1..4) als WAV-
 
 Installation:  pip install websockets pyserial bleak
 
-Jede Aufnahme landet als eigene WAV-Datei (4 Kanäle, 16 bit) im Ordner --out.
+Jede Aufnahme landet als eigene WAV-Datei (4 Kanäle, 16 bit) im Ordner --out, daneben <name>.json mit Gerät,
+Mic-Anordnung, Kalibrierung (ab welchem Sample sie gilt), Start-Frame und Lücken.
 Kanal 1..4 = Mic 1..4 bei 45°, 135°, 225°, 315° (Quadrat, 50 mm von der Mitte; Pfeil oben zeigt auf Mic 1).
 
 Einstellungen ohne WLAN (über USB):  python einstellungen.py
@@ -19,7 +20,6 @@ import datetime
 import json
 import os
 import struct
-import sys
 import wave
 from array import array
 
@@ -29,24 +29,54 @@ AUDIO_UUID = "8e7f0002-4d41-4b45-9b51-4d4943415252"
 CMD_UUID = "8e7f0003-4d41-4b45-9b51-4d4943415252"
 
 
-# ------------------------------------------------------------------ WAV
+# ------------------------------------------------------------------ WAV + Begleitdatei
+MAX_FILL_S = 600          # Lücken bis 10 min mit Stille füllen (die Zeitachse bleibt stimmig); längere nur vermerken
+
+
+def now_iso():
+    return datetime.datetime.now().astimezone().isoformat(timespec="milliseconds")
+
+
 class WavSink:
-    def __init__(self, outdir, rate, channels, tag):
+    """Eine Aufnahme: WAV-Datei (16 bit, alle Kanäle) und daneben <name>.json mit allem, was die Auswertung braucht:
+    Gerät, Mic-Anordnung, Kalibrierung (ab welchem Sample sie gilt), Start-Frame des Geräts, Lücken."""
+
+    def __init__(self, outdir, rate, channels, tag, meta=None, log=print):
         os.makedirs(outdir, exist_ok=True)
         ts = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        self.path = os.path.join(outdir, f"{ts}_{tag}.wav")
-        self.rate, self.ch = rate, channels
+        base = os.path.join(outdir, f"{ts}_{tag}")
+        path, k = base + ".wav", 2
+        while os.path.exists(path):                          # zwei Aufnahmen in derselben Sekunde: nichts überschreiben
+            path, k = f"{base}_{k}.wav", k + 1
+        self.path, self.json_path = path, path[:-4] + ".json"
+        self.rate, self.ch, self.log = rate, channels, log
         self.w = wave.open(self.path, "wb")
         self.w.setnchannels(channels)
         self.w.setsampwidth(2)
         self.w.setframerate(rate)
         self.next_frame = None
+        self.first_frame = None
         self.frames = 0
+        self.gaps = []
+        self.calibrations = []
+        self.meta = {"file": os.path.basename(self.path), "rate": rate, "channels": channels, "bits": 16}
+        self.meta.update(meta or {})
         self.last = datetime.datetime.now()
-        print(f"→ schreibe {self.path}")
+        self.log(f"→ schreibe {self.path}")
+
+    def add_calibration(self, cal):
+        """Kalibrierung des Geräts (I2S-Versatz, Pegel). Das Gerät wendet sie ab applied_from_frame selbst an –
+        davor sind Mic 2/4 gegenüber Mic 1/3 noch nicht zeitlich ausgeglichen."""
+        cal = {k: v for k, v in cal.items() if k != "type"}
+        if cal not in self.calibrations:
+            self.calibrations.append(cal)
+            self.save_meta()
 
     def write(self, frame_index, pcm: bytes):
         n = len(pcm) // (2 * self.ch)
+        if self.first_frame is None:
+            self.first_frame = frame_index
+            self.meta["started"] = now_iso()
         if self.next_frame is not None:
             d = (frame_index - self.next_frame) & 0xFFFFFFFF
             if d >= 0x80000000:                              # liegt vor dem Bisherigen: doppelt gesendet
@@ -56,17 +86,52 @@ class WavSink:
                 pcm = pcm[overlap * 2 * self.ch:]
                 frame_index = self.next_frame
                 n -= overlap
-            elif 0 < d < self.rate * 60:                     # Lücke (verlorene Pakete) mit Stille füllen
-                self.w.writeframes(b"\0" * d * 2 * self.ch)
-                self.frames += d
+            elif d > 0:                                      # Lücke: Pakete fehlen (WLAN weg, Puffer übergelaufen)
+                filled = d <= self.rate * MAX_FILL_S
+                self.gaps.append({"at_s": round(self.frames / self.rate, 3), "missing_s": round(d / self.rate, 3),
+                                  "filled": filled})
+                if filled:
+                    self.w.writeframes(b"\0" * d * 2 * self.ch)
+                    self.frames += d
+                    self.log(f"  Lücke {d / self.rate:.2f} s bei {self.gaps[-1]['at_s']:.1f} s – mit Stille gefüllt")
+                else:
+                    self.log(f"  Lücke {d / self.rate / 60:.1f} min bei {self.gaps[-1]['at_s']:.1f} s – zu lang zum Füllen, "
+                             "steht in der JSON-Datei")
+                self.save_meta()
         self.w.writeframes(pcm)
         self.next_frame = (frame_index + n) & 0xFFFFFFFF
         self.frames += n
         self.last = datetime.datetime.now()
 
+    def save_meta(self, ended=False):
+        m = dict(self.meta)
+        if ended:
+            m["ended"] = now_iso()
+        m["frames"] = self.frames
+        m["duration_s"] = round(self.frames / self.rate, 3)
+        if self.first_frame is not None:
+            m["file_start_frame"] = self.first_frame        # Frame-Nummer des Geräts für das erste Sample
+        cals = []
+        for c in self.calibrations:
+            c = dict(c)
+            f = c.get("applied_from_frame")
+            if f is not None and self.first_frame is not None:
+                rel = (int(f) - self.first_frame) & 0xFFFFFFFF
+                c["applied_from_sample_in_file"] = 0 if rel >= 0x80000000 else rel   # davor angewendet: gilt ab Sample 0
+            cals.append(c)
+        m["calibration"] = cals
+        m["gaps"] = self.gaps
+        tmp = self.json_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(m, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, self.json_path)
+
     def close(self):
         self.w.close()
-        print(f"✓ gespeichert: {self.path}  ({self.frames / self.rate:.1f} s)")
+        self.save_meta(ended=True)
+        lost = sum(g["missing_s"] for g in self.gaps)
+        self.log(f"✓ gespeichert: {self.path}  ({self.frames / self.rate:.1f} s" +
+                 (f", {len(self.gaps)} Lücken mit {lost:.1f} s" if self.gaps else "") + ")")
 
 
 # ------------------------------------------------------------------ IMA-ADPCM (für BLE)
@@ -117,83 +182,143 @@ def decode_packet(data: bytes):
 
 
 # ------------------------------------------------------------------ WLAN / WebSocket-Server
-async def run_ws(args):
-    import websockets
-    # Offene Aufnahmen je (Gerät, Start-ID, Aufnahme-Nr.). Reißt das WLAN ab, bleibt die Datei offen;
-    # verbindet sich das Gerät wieder, schreibt es in dieselbe Datei weiter (Doppeltes wird verworfen).
-    sinks = {}
+class Recordings:
+    """Offene Aufnahmen je (Gerät, Start-ID, Aufnahme-Nr.). Reißt das WLAN ab, bleibt die Datei offen; verbindet sich
+    das Gerät wieder, schreibt es in dieselbe Datei weiter (Doppeltes wird verworfen)."""
 
-    def close(key):
-        sink = sinks.pop(key, None)
+    def __init__(self, outdir, log=print):
+        self.out, self.log, self.sinks = outdir, log, {}
+
+    def close(self, key):
+        sink = self.sinks.pop(key, None)
         if sink:
             sink.close()
 
-    async def reaper():                                   # verwaiste Aufnahmen nach 5 min schließen
+    def close_idle(self, max_s=300):                          # verwaiste Aufnahmen schließen
+        now = datetime.datetime.now()
+        for key in [k for k, v in self.sinks.items() if (now - v.last).total_seconds() > max_s]:
+            self.log(f"  {key[0]}: keine Daten mehr – Datei wird geschlossen")
+            self.close(key)
+
+    def close_all(self):
+        for k in list(self.sinks):
+            self.close(k)
+
+
+class WsSession:
+    """Eine WebSocket-Verbindung eines Geräts. Audio zählt erst nach dem hello – mit --token nur mit dem richtigen
+    Token. Sonst könnte jeder im Netz Dateien schreiben, und das Token ließe sich umgehen, indem man hello weglässt."""
+
+    def __init__(self, recs, token="", log=print):
+        self.recs, self.token, self.log = recs, token, log
+        self.info = {"rate": 16000, "channels": 4}
+        self.key = None
+        self.accepted = False
+        self.dropped = 0
+        self.calibration = None
+
+    def _meta(self):
+        i = self.info
+        m = {"source": "wlan", "device": i.get("device", "MicArray"), "name": i.get("name", ""), "fw": i.get("fw", ""),
+             "mic_angles_deg": i.get("mic_angles"), "mic_radius_mm": i.get("mic_radius_mm"), "boot": i.get("boot")}
+        if self.key:
+            m["session"] = self.key[2]
+        return {k: v for k, v in m.items() if v is not None}
+
+    def text(self, msg):
+        """Textnachricht. Gibt "close" zurück, wenn die Verbindung beendet werden soll."""
+        try:
+            d = json.loads(msg)
+        except ValueError:
+            return None
+        t = d.get("type")
+        if t == "hello":
+            if self.token and d.get("token") != self.token:
+                self.log(f"  {d.get('device')}: falsches Token – Verbindung abgelehnt")
+                return "close"
+            self.info.update(d)
+            self.accepted = True
+            name = f" „{d['name']}“" if d.get("name") else ""
+            self.log(f"  {d.get('device')}{name}: {d.get('rate')} Hz, {d.get('channels')} Kanäle, Firmware {d.get('fw', '?')}")
+            return None
+        if not self.accepted:
+            return None
+        if t == "rec":
+            dev = self.info.get("device", "MicArray")
+            k = (dev, d.get("boot"), d.get("session"))
+            if d.get("rec"):
+                for other in [x for x in self.recs.sinks if x[0] == dev and x != k]:
+                    self.recs.close(other)                    # neue Aufnahme: alte desselben Geräts zu
+                if k in self.recs.sinks:
+                    self.log(f"  {dev}: Aufnahme {d.get('session')} wird fortgesetzt")
+                self.key = k
+            else:
+                self.recs.close(k)
+                self.key = None
+        elif t == "calibration":
+            self.calibration = d
+            self.log(f"  Kalibrierung ({d.get('source')}): I2S-Versatz {d.get('i2s_offset_samples')}, Pegel {d.get('trim_db')} dB")
+            if self.key in self.recs.sinks:
+                self.recs.sinks[self.key].add_calibration(d)
+        elif t == "status":
+            self.log(f"  Status: Aufnahme={d.get('rec')} Akku={d.get('batt_mv')} mV Pegel={d.get('level_dbfs')} dBFS")
+        return None
+
+    def binary(self, msg):
+        if not self.accepted:
+            if not self.dropped:
+                self.log("  Audio ohne vorheriges hello – verworfen" + (" (Token nötig)" if self.token else ""))
+            self.dropped += 1
+            return
+        pkt = decode_packet(msg)
+        if not pkt:
+            return
+        seq, fi, ch, pcm = pkt
+        if self.key is None:                                   # ältere Firmware ohne "rec"-Meldung
+            self.key = (self.info.get("device", "MicArray"), None, id(self))
+        sinks = self.recs.sinks
+        if self.key not in sinks:
+            sinks[self.key] = WavSink(self.recs.out, self.info["rate"], ch, f"wlan_{self.info.get('device', 'MicArray')}",
+                                      self._meta(), self.log)
+            if self.calibration:
+                sinks[self.key].add_calibration(self.calibration)
+        sinks[self.key].write(fi, pcm)
+
+
+async def run_ws(args):
+    import websockets
+    recs = Recordings(args.out)
+
+    async def reaper():
         while True:
             await asyncio.sleep(30)
-            now = datetime.datetime.now()
-            for key in [k for k, v in sinks.items() if (now - v.last).total_seconds() > 300]:
-                print(f"  {key[0]}: keine Daten mehr – Datei wird geschlossen")
-                close(key)
+            recs.close_idle(300)
 
     async def handler(ws, path=None):
-        info = {"rate": 16000, "channels": 4}
-        key = None
+        sess = WsSession(recs, args.token)
         print(f"Gerät verbunden: {ws.remote_address}")
         if args.auto_start:
             await ws.send(json.dumps({"cmd": "start"}))
         try:
             async for msg in ws:
                 if isinstance(msg, str):
-                    d = json.loads(msg)
-                    t = d.get("type")
-                    if t == "hello":
-                        if args.token and d.get("token") != args.token:
-                            print(f"  {d.get('device')}: falsches Token – Verbindung abgelehnt")
-                            await ws.close(code=4001, reason="token")
-                            return
-                        info.update(d)
-                        name = f" „{d['name']}“" if d.get("name") else ""
-                        print(f"  {d.get('device')}{name}: {d.get('rate')} Hz, {d.get('channels')} Kanäle, Firmware {d.get('fw', '?')}")
-                    elif t == "rec":
-                        dev = info.get("device", "MicArray")
-                        k = (dev, d.get("boot"), d.get("session"))
-                        if d.get("rec"):
-                            for other in [x for x in sinks if x[0] == dev and x != k]:
-                                close(other)                       # neue Aufnahme: alte desselben Geräts zu
-                            if k in sinks:
-                                print(f"  {dev}: Aufnahme {d.get('session')} wird fortgesetzt")
-                            key = k
-                        else:
-                            close(k)
-                            key = None
-                    elif t == "calibration":
-                        print(f"  Kalibrierung ({d.get('source')}): I2S-Versatz {d.get('i2s_offset_samples')}, Pegel {d.get('trim_db')} dB")
-                    elif t == "status":
-                        print(f"  Status: Aufnahme={d.get('rec')} Akku={d.get('batt_mv')} mV Pegel={d.get('level_dbfs')} dBFS")
-                    continue
-                pkt = decode_packet(msg)
-                if not pkt:
-                    continue
-                seq, fi, ch, pcm = pkt
-                if key is None:                                     # ältere Firmware ohne "rec"-Meldung
-                    key = (info.get("device", "MicArray"), None, id(ws))
-                if key not in sinks:
-                    sinks[key] = WavSink(args.out, info["rate"], ch, f"wlan_{info.get('device', 'MicArray')}")
-                sinks[key].write(fi, pcm)
+                    if sess.text(msg) == "close":
+                        await ws.close(code=4001, reason="token")
+                        return
+                else:
+                    sess.binary(msg)
         except websockets.ConnectionClosed:
             pass
         finally:
-            print("Gerät getrennt" + (" – Aufnahme bleibt offen, falls es wiederkommt" if key in sinks else ""))
+            print("Gerät getrennt" + (" – Aufnahme bleibt offen, falls es wiederkommt" if sess.key in recs.sinks else ""))
 
     asyncio.create_task(reaper())
     try:
-        async with websockets.serve(handler, "0.0.0.0", args.port, max_size=None, ping_interval=20):
+        async with websockets.serve(handler, args.host, args.port, max_size=None, ping_interval=20):
             print(f"WebSocket-Server läuft: ws://<diese-IP>:{args.port}/audio  (Strg+C beendet)")
             await asyncio.Future()
     finally:
-        for k in list(sinks):
-            close(k)
+        recs.close_all()
 
 # ------------------------------------------------------------------ USB (CDC)
 def run_usb(args):
@@ -228,7 +353,7 @@ def run_usb(args):
                 del buf[:size]
                 if pkt:
                     if sink is None:
-                        sink = WavSink(args.out, args.rate, pkt[2], "usb")
+                        sink = WavSink(args.out, args.rate, pkt[2], "usb", {"source": "usb"})
                     sink.write(pkt[1], pkt[3])
     except KeyboardInterrupt:
         pass
@@ -257,7 +382,7 @@ async def run_ble(args):
         if not pkt:
             return
         if sink is None:
-            sink = WavSink(args.out, args.rate, pkt[2], "ble")
+            sink = WavSink(args.out, args.rate, pkt[2], "ble", {"source": "ble", "device": args.name})
         sink.write(pkt[1], pkt[3])
 
     async with BleakClient(dev) as c:
@@ -284,6 +409,7 @@ def main():
     sub = ap.add_subparsers(dest="mode", required=True)
     w = sub.add_parser("ws", help="WebSocket-Server (WLAN)")
     w.add_argument("--port", type=int, default=8765)
+    w.add_argument("--host", default="0.0.0.0", help="nur auf dieser Adresse lauschen (Voreinstellung: alle)")
     w.add_argument("--auto-start", action="store_true", help="Aufnahme beim Verbinden starten")
     w.add_argument("--token", default="", help="nur Geräte mit diesem Token annehmen (wie im Web-Interface)")
     u = sub.add_parser("usb", help="über USB lesen")
