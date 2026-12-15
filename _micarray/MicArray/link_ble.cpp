@@ -87,7 +87,7 @@ static void bleTask(void*) {
         if (!wasSending) { pos = gLog.head(); seq = 0; wasSending = true; for (auto& s : st) s = AdpcmState(); }
         uint32_t n;
         int burst = 0;
-        while (burst++ < 4 && (n = gLog.read(pos, pcm, frames)) > 0) {
+        while (burst++ < 4 && (n = gLog.read(pos, pcm, frames, AR_BLE)) > 0) {
           fillHeader(*(PacketHeader*)pkt, seq++, (uint32_t)(pos - n), (uint16_t)n, 1);
           int len = sizeof(PacketHeader);
           for (int c = 0; c < NUM_CH; c++) len += adpcmEncodeChannel(st[c], pcm, n, c, NUM_CH, pkt + len);

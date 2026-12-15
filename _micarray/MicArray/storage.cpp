@@ -68,7 +68,7 @@ static void storageTask(void*) {
     }
     if (isOpen) {
       uint32_t n;
-      while ((n = gLog.read(readPos, buf, chunk)) > 0) {
+      while ((n = gLog.read(readPos, buf, chunk, AR_SD)) > 0) {
         size_t bytes = (size_t)n * NUM_CH * sizeof(int16_t);
         wav.write((uint8_t*)buf, bytes);
         dataBytes += bytes;

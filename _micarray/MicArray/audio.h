@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include "config.h"
+#include "shared.h"
 
 // ---------------------------------------------------------------------
 //  AudioLog: Ringpuffer im PSRAM mit NUM_CH-Kanal-Frames (int16, interleaved, Mic 1..4)
@@ -12,8 +13,9 @@ class AudioLog {
   bool begin(uint32_t capacityFrames);
   bool ready() const { return buf_ != nullptr; }
   void push(const int16_t* frames, uint32_t n);
-  // Liest ab pos bis zu maxFrames. Ist der Leser zu weit zurück, springt er nach vorn.
-  uint32_t read(uint64_t& pos, int16_t* out, uint32_t maxFrames);
+  // Liest ab pos bis zu maxFrames. Ist der Leser zu weit zurück, springt er nach vorn; who: die übersprungenen
+  // Frames zählen in G.audioSkip[who] (und einmal ins Protokoll).
+  uint32_t read(uint64_t& pos, int16_t* out, uint32_t maxFrames, AudioReader who = AR_NONE);
   uint64_t head();
  private:
   int16_t*     buf_ = nullptr;

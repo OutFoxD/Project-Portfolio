@@ -33,13 +33,23 @@ uint64_t AudioLog::head() {
   return w;
 }
 
-uint32_t AudioLog::read(uint64_t& pos, int16_t* out, uint32_t maxFrames) {
+static const char* const AR_NAME[AR_COUNT] = {"SD-Karte", "Server", "USB", "Bluetooth", "Gerät (Flash)"};
+
+uint32_t AudioLog::read(uint64_t& pos, int16_t* out, uint32_t maxFrames, AudioReader who) {
   if (!buf_ || !cap_) return 0;
   uint64_t w = head();
   if (pos > w) pos = w;
   // Sicherheitsabstand: Leser darf nicht in den Bereich, der gerade überschrieben wird
   uint64_t safe = (uint64_t)cap_ - 2 * BLOCK_FRAMES;
-  if (w - pos > safe) pos = w - safe / 2;          // zu langsam -> nach vorn springen
+  if (w - pos > safe) {                            // zu langsam -> nach vorn springen
+    uint64_t np = w - safe / 2, lost = np - pos;
+    pos = np;
+    if (who < AR_COUNT) {
+      uint64_t sum = (uint64_t)G.audioSkip[who] + lost;
+      G.audioSkip[who] = sum > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)sum;
+      dlog("# Audio: %s kam nicht hinterher – %.1f s übersprungen (Lücke in der Aufnahme)\n", AR_NAME[who], lost / (float)SAMPLE_RATE);
+    }
+  }
   uint32_t n = (uint32_t)std::min<uint64_t>(w - pos, (uint64_t)maxFrames);
   if (n == 0) return 0;
   uint32_t idx = (uint32_t)(pos % cap_);

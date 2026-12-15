@@ -3,9 +3,33 @@
 #include "config.h"
 
 // ---------------------------------------------------------------------
+//  WLAN-Verbindung im Einzelnen (status.wifi, Diagnose). Schreibt nur der WLAN-Task, unter G.wifiMux;
+//  alle anderen holen sich mit wifiLinkCopy() eine Kopie.
+// ---------------------------------------------------------------------
+struct WifiAp {                           // das verbundene WLAN – nur gültig, solange up
+  char    ssid[33] = "", ip[16] = "", gw[16] = "", bssid[18] = "";
+  int8_t  rssi = 0;                       // dBm
+  uint8_t channel = 0;
+};
+struct WifiLink {
+  bool     up = false;                    // verbunden (wie G.wifiUp)
+  WifiAp   ap;
+  uint32_t upMs = 0;                      // millis() beim Verbinden
+  bool     wasDown = false;               // seit dem Start schon einmal getrennt
+  uint32_t downMs = 0;                    // millis() bei der letzten Trennung
+  uint16_t tries = 0;                     // fehlgeschlagene Verbindungsversuche seit der letzten Verbindung
+  uint16_t reason = 0;                    // letzter Trenn-Grund (wifi_err_reason_t), 0 = noch keiner
+};
+
+// ---------------------------------------------------------------------
 //  Gemeinsamer Zustand aller Module
 // ---------------------------------------------------------------------
+// Wer liest aus dem Audio-Ringpuffer (gLog)? Hängt einer mehr als AUDIO_LOG_SECONDS hinterher, springt er nach vorn –
+// die übersprungenen Frames werden je Ausgang gezählt (Diagnose, Status), damit eine Lücke nicht unbemerkt bleibt.
+enum AudioReader : uint8_t { AR_SD, AR_WS, AR_USB, AR_BLE, AR_FLASH, AR_COUNT, AR_NONE = 255 };
+
 struct SharedState {
+  volatile uint32_t audioSkip[AR_COUNT] = {};   // übersprungene Frames je Ausgang seit dem Start (ein Schreiber je Feld)
   volatile bool     active      = false;  // Gerät an (wach)
   volatile bool     recording   = false;  // Aufnahme läuft (rote LED pulsiert)
   volatile bool     cloud       = false;  // WebSocket verbunden (grüne LED)
@@ -24,6 +48,8 @@ struct SharedState {
   volatile int32_t  apOpensS    = -1;     // zu: öffnet sich von selbst in … s (-1: nicht absehbar)
   volatile bool     wifiUp      = false;  // mit dem WLAN verbunden (blaue LED an)
   volatile bool     wifiSearching = false; // gespeichertes WLAN eingetragen, aber nicht verbunden (blaue LED blitzt)
+  WifiLink          wifi;                 // Verbindungsdetails – nur über wifiLinkCopy() lesen
+  portMUX_TYPE      wifiMux = portMUX_INITIALIZER_UNLOCKED;
   volatile float    chipTempC   = NAN;    // Chip-Temperatur (NAN = nicht messbar)
   volatile uint16_t battMv      = 0;
   volatile uint32_t lastActivityMs = 0;   // Sprache, Bewegung oder Befehl
@@ -41,6 +67,11 @@ struct SharedState {
   volatile uint32_t calSeq      = 0;      // zählt hoch bei jeder neuen Kalibrierung
 };
 extern SharedState G;
+
+inline WifiLink wifiLinkCopy() {
+  portENTER_CRITICAL(&G.wifiMux); WifiLink w = G.wifi; portEXIT_CRITICAL(&G.wifiMux);
+  return w;
+}
 
 // Wünsche an die Hauptschleife (thread-sicher über Flags)
 void requestRecording(bool on, const char* source);

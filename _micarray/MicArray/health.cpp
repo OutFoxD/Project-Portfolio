@@ -7,6 +7,7 @@
 static const uint32_t MAGIC = 0x4D414732;          // "MAG2"
 static const uint8_t  SAFE_AFTER_CRASHES = 3;
 static const uint32_t STABLE_MS = 10UL * 60000UL;  // so lange ohne Absturz -> Zähler zurück
+static const uint32_t CLEAN_SLEEP_MS = 2UL * 60000UL;   // sauber schlafen gelegt nach so langer Laufzeit -> auch
 static const uint32_t HANG_MS   = 20000;           // Start dauert länger -> als hängend melden
 static uint32_t hangMs[M_COUNT];                     // je Bauteil, Voreinstellung HANG_MS
 
@@ -164,6 +165,13 @@ void healthLoop(uint32_t nowMs) {
     // vorzeichenbehaftet: der WLAN-Task kann seinen Start einen Augenblick nach nowMs eintragen
     if (enterMs[m] && (int32_t)(nowMs - enterMs[m]) > (int32_t)hangMs[m] && st[m] == ModState::Starting)
       healthSet((Mod)m, ModState::Failed, "Start hängt");
+}
+
+// Sauber schlafen gelegt (Knopf, Stille, Akku) nach ≥ 2 min Laufzeit: der Absturzzähler beginnt neu. Sonst summierten
+// sich seltene Abstürze über viele kurze Sitzungen (antippen – aufnehmen – schlafen) bis zum Sicherheitsmodus.
+// Gesperrte Bauteile bleiben gesperrt: die hob schon bisher nur Strom weg, neue Firmware oder guard_clear auf.
+void healthCleanSleep(uint32_t nowMs) {
+  if (nowMs >= CLEAN_SLEEP_MS && gm.crashes) { gm.crashes = 0; save(); }
 }
 
 void healthClear() {

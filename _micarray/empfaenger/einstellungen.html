@@ -19,6 +19,7 @@ header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px 
 .devmenu button{display:block;width:100%;text-align:left;border:0;background:none;color:var(--ink);padding:9px 10px;border-radius:8px;font-size:14px;cursor:pointer}
 .devmenu button:hover{background:var(--line)}
 .devmenu button.cur{font-weight:600}
+.devrow{display:flex;align-items:center;gap:2px}.devmenu .devrow button.del{width:auto;flex:none;padding:9px 12px}
 .devmenu small{display:block;color:var(--mut);font-size:12px;font-weight:400}
 .leds{display:flex;gap:6px}
 .led{display:flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--mut);letter-spacing:.03em}
@@ -64,7 +65,9 @@ input[type=range]{width:100%}
 .sw{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
 .sw:first-of-type{border-top:0}
 .sw small{display:block;color:var(--mut)}
-.sw input{width:20px;height:20px;flex:none}
+.sw.sl{display:block}.sw.sl label.f{margin-top:0}
+.state{padding:0 0 10px}.state b{font-size:16px}.state b.ok{color:var(--grn)}.state b.warn{color:var(--warn)}.state b.err{color:var(--red)}
+.state small{display:block;color:var(--mut);font-size:13px;overflow-wrap:anywhere}
 .save{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 12px;display:none}
 .save div{max-width:760px;margin:auto;display:flex;gap:10px;align-items:center}
 .save span{flex:1;color:var(--mut);font-size:14px}
@@ -120,7 +123,9 @@ input.swi::after{content:'';position:absolute;top:3px;left:3px;width:22px;height
 input.swi:checked{background:var(--grn)}input.swi:checked::after{left:21px}input.swi:disabled{opacity:.5}
 .clip{display:flex;align-items:center;gap:6px;padding:7px 0;border-top:1px solid var(--line)}.clip:first-child{border-top:0}
 .clip .n{flex:1;min-width:0;overflow-wrap:anywhere}.clip .n small{display:block;color:var(--mut)}
-.clip button.b{padding:6px 10px}.clip.cur .n{font-weight:600}
+.clip button.b,.clip a.b{padding:6px 10px}.clip .st{margin-left:4px}
+.recdest{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:14px}.recdest span{flex:1;min-width:12em}
+button.b.sm{padding:5px 10px;font-size:13px}.clip.cur .n{font-weight:600}
 #locCv{width:100%;max-width:420px;aspect-ratio:1;display:block;margin:0 auto;touch-action:none}
 @media screen{#labelCard{display:none}}
 @media print{header,nav,.card:not(#labelCard),.save,#toast,.noprint{display:none!important}main{padding:0}#labelCard{border:0}}
@@ -199,24 +204,12 @@ input.swi:checked{background:var(--grn)}input.swi:checked::after{left:21px}input
         <button class="b" data-cmd="recal">Neu kalibrieren</button>
         <button class="b" data-cmd="identify">Gerät finden</button>
       </div>
+      <div class="recdest hide" id="recDest"><span id="recDestT"></span>
+        <button class="b sm" id="clipBack" title="Die Mics hören immer mit: sichert, was in den letzten 15 Sekunden zu hören war">Letzte 15 s sichern</button></div>
       <div style="margin-top:12px" class="mut">Pegel <span id="lvl">–</span></div>
       <div class="meter"><b id="lvlBar"></b></div>
       <p class="mut hide" id="calHint" style="margin:10px 0 0">Wartet auf den Kalibrier-Klatscher: einmal 30–50 cm über der Mitte klatschen. Aufgenommen wird trotzdem schon.</p>
       <p class="hide" id="stHint" style="margin:10px 0 0;font-size:14px"></p>
-    </div>
-    <div class="card hide" id="clipCard"><h2>Kurzaufnahmen <small class="mut" style="text-transform:none;letter-spacing:0;font-weight:400">im Gerät, ohne SD-Karte</small></h2>
-      <div class="btns">
-        <button class="b" id="clipRec"><span style="color:var(--red)">●</span> Aufnehmen</button>
-        <button class="b" id="clipBack" title="Die Mics hören immer mit: sichert, was in den letzten 15 Sekunden zu hören war">Letzte 15 s sichern</button>
-      </div>
-      <p class="mut" id="clipInfo" style="margin:10px 0 2px;font-size:14px"></p>
-      <div id="clipList"></div>
-      <div class="prog hide" id="clipProg"><b></b></div>
-      <div id="clipPlay" class="hide" style="margin-top:10px">
-        <div class="btns" style="align-items:center;flex-wrap:nowrap"><span class="mut" id="clipNow" style="flex:1;font-size:13px"></span>
-          <select id="clipCh" style="width:auto" title="Welches Mikrofon abspielen"><option value="mix">alle Mics</option><option value="0">Mic 1</option><option value="1">Mic 2</option><option value="2">Mic 3</option><option value="3">Mic 4</option></select></div>
-        <audio id="clipAudio" controls style="width:100%;margin-top:6px"></audio>
-      </div>
     </div>
     <div class="card"><h2>Gerät</h2><div id="sDev"></div></div>
     <div class="card"><h2>Verbindungen</h2><div id="sNet"></div></div>
@@ -231,7 +224,10 @@ input.swi:checked{background:var(--grn)}input.swi:checked::after{left:21px}input
         <label class="f">Name <small>z. B. „Raum Donau – vorne“</small></label>
         <input type="text" name="name" maxlength="39">
       </div>
-      <div class="card"><h2>WLAN</h2>
+      <div class="card" id="wifiCard"><h2>WLAN</h2>
+        <div class="state" id="wifiState"><b>…</b><small></small></div>
+        <div class="sw hide" id="wifiOnRow"><div>Mit WLAN verbinden<small>Aus: Das Gerät trennt sich und sucht nicht mehr, Netz und Passwort bleiben gespeichert.</small></div><input type="checkbox" class="swi" role="switch" name="wifi_on"></div>
+        <div id="wifiCreds">
         <label class="f">Netzwerk (SSID)</label>
         <input type="text" name="wifi_ssid" maxlength="32">
         <div class="btns" style="margin-top:8px"><button type="button" class="b" id="scanBtn">Netze suchen</button></div>
@@ -239,34 +235,46 @@ input.swi:checked{background:var(--grn)}input.swi:checked::after{left:21px}input
         <label class="f">Passwort <small id="wpHint"></small></label>
         <input type="password" name="wifi_pass" maxlength="64" placeholder="">
         <div class="btns" style="margin-top:10px"><button type="button" class="b pri" id="wifiBtn" disabled>WLAN übernehmen</button></div>
+        </div>
       </div>
       <div class="card"><h2>Server (WebSocket)</h2>
-        <div class="sw"><div>Audio an den Server senden<small>Rechner mit empfaenger.py ws oder dein Cloud-Dienst</small></div><input type="checkbox" name="ws_enable"></div>
+        <div class="sw"><div>Audio an den Server senden<small>Rechner mit empfaenger.py ws oder dein Cloud-Dienst</small></div><input type="checkbox" class="swi" role="switch" name="ws_enable"></div>
+        <div data-dep="ws_enable">
         <label class="f">Adresse <small>ws://… oder wss://…</small></label>
         <input type="text" name="ws_url" maxlength="127" placeholder="ws://192.168.1.50:8765/audio">
         <label class="f">Token <small>optional, geht als „Authorization: Bearer …“ mit</small></label>
         <input type="text" name="ws_token" maxlength="64">
+        </div>
       </div>
       <div class="card"><h2>Aufnahme</h2>
-        <div class="sw"><div>Auf SD-Karte speichern</div><input type="checkbox" name="sd"></div>
-        <div class="sw"><div>Klatsch-Kalibrierung<small>bei der ersten Aufnahme nach dem Aufwachen</small></div><input type="checkbox" name="cal"></div>
-        <div class="sw"><div>Aufnahme starten, wenn das Ladegerät das Gerät weckt<small>nur aus dem Schlaf: Ladegerät an die untere Buchse stecken. Ist das Gerät schon wach, startet nichts.</small></div><input type="checkbox" name="rec_on_usb"></div>
-        <label class="f">Bluetooth (BLE) <small>Audio an Handy/Rechner ohne WLAN. Braucht fast den ganzen freien Arbeitsspeicher: Einrichtungs-WLAN und WLAN brechen dann ab. Nur einschalten, wenn du es wirklich brauchst.</small></label>
-        <select name="ble"><option value="0">aus (empfohlen)</option><option value="2">an – Einrichtungs-WLAN und WLAN können abbrechen</option></select>
-        <div class="sw"><div>Prüfplatz<small>nie schlafen und nie wegen leerem Akku abschalten – zum Testen ohne Akku oder Sensor</small></div><input type="checkbox" name="bench"></div>
-        <label class="f">Ausschalten nach <span id="idleV"></span> <small>Stille und keine Bewegung</small></label>
-        <input type="range" name="idle_min" min="0" max="60" step="1">
+        <div class="sw"><div>Auf SD-Karte speichern</div><input type="checkbox" class="swi" role="switch" name="sd"></div>
+        <div class="sw"><div>Klatsch-Kalibrierung<small>bei der ersten Aufnahme nach dem Aufwachen</small></div><input type="checkbox" class="swi" role="switch" name="cal"></div>
+        <div class="sw"><div>Aufnahme starten, wenn das Ladegerät das Gerät weckt<small>nur aus dem Schlaf: Ladegerät an die untere Buchse stecken. Ist das Gerät schon wach, startet nichts.</small></div><input type="checkbox" class="swi" role="switch" name="rec_on_usb"></div>
+        <div class="sw"><div>Bluetooth (BLE)<small>Audio an Handy/Rechner ohne WLAN. Braucht fast den ganzen freien Arbeitsspeicher: Einrichtungs-WLAN und WLAN können dann abbrechen. Nur einschalten, wenn du es wirklich brauchst. Das Gerät startet dabei neu.</small><small class="hide" id="bleOld">Steht noch auf „automatisch“ (Einstellung einer älteren Firmware).</small></div><input type="checkbox" class="swi" role="switch" name="ble"></div>
+        <div class="sw"><div>Prüfplatz<small>nie schlafen und nie wegen leerem Akku abschalten – zum Testen ohne Akku oder Sensor</small></div><input type="checkbox" class="swi" role="switch" name="bench"></div>
+        <div class="sw"><div>Automatisch ausschalten<small>bei Stille und ohne Bewegung</small></div><input type="checkbox" class="swi" role="switch" id="idleSw" data-slider="idle_min"></div>
+        <div data-dep="idleSw">
+        <label class="f">Ausschalten nach <span id="idleV" class="mut"></span></label>
+        <input type="range" name="idle_min" min="1" max="60" step="1">
+        </div>
       </div>
       <div class="card"><h2>Bedienung</h2>
         <label class="f">Doppeltipp <span id="tapV" class="mut"></span></label>
         <input type="range" name="tap" min="4" max="20" step="1">
-        <label class="f">Touchfläche <span id="touchV" class="mut"></span> <small>Kupferfolie unter dem Deckel an GPIO14 · kurz = Aufnahme an/aus, 3 s = Einrichtungs-WLAN, weckt aus dem Schlaf</small></label>
-        <input type="range" name="touch" min="0" max="20" step="1">
+        <div id="touchRow">
+        <div class="sw"><div>Touchfläche<small>Kupferfolie unter dem Deckel · kurz = Aufnahme an/aus, 3 s = Einrichtungs-WLAN, weckt aus dem Schlaf</small></div><input type="checkbox" class="swi" role="switch" id="touchSw" data-slider="touch"></div>
+        <div data-dep="touchSw">
+        <label class="f">Empfindlichkeit <span id="touchV" class="mut"></span> <small>GPIO14</small></label>
+        <input type="range" name="touch" min="1" max="20" step="1">
+        </div>
+        </div>
         <label class="f">Helligkeit Status-LEDs <span id="ledV" class="mut"></span></label>
         <input type="range" name="led" min="0" max="255" step="5">
-        <div class="sw"><div>Eingebaute LED des ESP-Boards<small>zum Ausprobieren ohne Gehäuse</small></div><input type="checkbox" name="onboard_led"></div>
+        <div class="sw"><div>Eingebaute LED des ESP-Boards<small>zum Ausprobieren ohne Gehäuse</small></div><input type="checkbox" class="swi" role="switch" name="onboard_led"></div>
+        <div data-dep="onboard_led">
         <label class="f">Helligkeit Board-LED <span id="obV" class="mut"></span></label>
         <input type="range" name="onboard_bright" min="0" max="255" step="5">
+        </div>
       </div>
       <div class="card"><h2>Zugang</h2>
         <label class="f">Neues Admin-Passwort <small id="apHint"></small></label>
@@ -280,7 +288,20 @@ input.swi:checked{background:var(--grn)}input.swi:checked::after{left:21px}input
 
   <!-- ================= AUFNAHMEN ================= -->
   <section id="t-files" class="hide">
-    <div class="card"><h2>Aufnahmen auf der SD-Karte</h2>
+    <div class="card hide" id="clipCard"><h2>Im Gerät</h2>
+      <div class="btns hide" id="clipOld" style="margin-bottom:6px">
+        <button class="b" id="clipRec"><span style="color:var(--red)">●</span> Aufnehmen</button>
+      </div>
+      <p class="mut" id="clipInfo" style="margin:0 0 2px;font-size:14px"></p>
+      <div id="clipList"></div>
+      <div class="prog hide" id="clipProg"><b></b></div>
+      <div id="clipPlay" class="hide" style="margin-top:10px">
+        <div class="btns" style="align-items:center;flex-wrap:nowrap"><span class="mut" id="clipNow" style="flex:1;font-size:13px"></span>
+          <select id="clipCh" style="width:auto" title="Welches Mikrofon abspielen"><option value="mix">alle Mics</option><option value="0">Mic 1</option><option value="1">Mic 2</option><option value="2">Mic 3</option><option value="3">Mic 4</option></select></div>
+        <audio id="clipAudio" controls style="width:100%;margin-top:6px"></audio>
+      </div>
+    </div>
+    <div class="card hide" id="sdCard"><h2>SD-Karte</h2>
       <p class="mut" id="filesInfo" style="margin-top:0"></p>
       <table id="files"></table>
     </div>
@@ -607,11 +628,31 @@ async function devMenu(show) {
   m._ports = ports;
   m.innerHTML = devDetails() + ports.map((p, i) => {
     const l = deviceLabel(p, ports), cur = p === SER.port;
-    return `<button data-dev="${i}" class="${cur ? 'cur' : ''}">${cur ? '✓ ' : ''}${esc(l.title)}<small>${esc(l.sub)}${cur ? ' · verbunden' : ''}</small></button>`;
+    return `<div class="devrow"><button data-dev="${i}" class="${cur ? 'cur' : ''}">${cur ? '✓ ' : ''}${esc(l.title)}<small>${esc(l.sub)}${cur ? ' · verbunden' : ''}</small></button>` +
+      (canForget(p) ? `<button class="del" data-forget="${i}" title="Gerät vergessen" aria-label="${esc(l.title)} vergessen">🗑</button>` : '') + '</div>';
   }).join('') + (ports.length ? '' : '<div class="mut" style="padding:9px 10px">Noch kein Gerät freigegeben.</div>') +
     '<button data-dev="add">+ Gerät hinzufügen …<small>öffnet die Geräteauswahl des Browsers</small></button>' +
     (SER.port ? '<button data-dev="off">Trennen<small>verbindet sich dann nicht mehr von selbst</small></button>' : '');
   m.classList.remove('hide');
+}
+// Gerät vergessen: Der Browser gibt die Freigabe zurück (port.forget() bzw. USBDevice.forget()), die Seite vergisst den
+// Namen. Ältere Browser kennen forget() nicht – dann gibt es keinen 🗑.
+const canForget = p => typeof (p instanceof UsbPort ? p.device.forget : p.forget) === 'function';
+async function devForget(which) {
+  const m = $('#devMenu'), p = (m._ports || [])[+which]; if (!p) return;
+  const l = deviceLabel(p, m._ports);
+  devMenu(false);
+  if (FLASH.busy) { toast('Erst die Installation abschließen', true); return; }
+  if (!confirm(`„${l.title}“ vergessen? Die Seite verbindet sich dann nicht mehr von selbst damit; zum Verbinden gibst du es wieder frei.`)) return;
+  if (p === SER.port) { DEVS.manualOff = true; await SER.close(); }
+  const k = portKey(p);
+  DEVS.names.delete(p); delete DEVS.store[k];
+  try {
+    localStorage.setItem('micarray.devs', JSON.stringify(DEVS.store));
+    if (localStorage.getItem('micarray.last') === k) localStorage.removeItem('micarray.last');
+  } catch (e) { }
+  try { await (p instanceof UsbPort ? p.device.forget() : p.forget()); toast('Gerät vergessen'); }
+  catch (e) { toast('Vergessen ging nicht: ' + e.message, true); }
 }
 async function devPick(which) {
   const m = $('#devMenu'), ports = m._ports || [];
@@ -865,13 +906,15 @@ function render() {
   $('#lvl').textContent = silent ? '–' : l.toFixed(0) + ' dBFS';
   $('#lvlBar').style.width = (silent ? 0 : Math.max(0, Math.min(100, (l + 90) / 90 * 100))) + '%';
   const savedSsid = s.wifi && 'saved' in s.wifi ? s.wifi.saved : (CFG.wifi_ssid || (s.wifi && s.wifi.ssid) || '');
-  const m = s.mics, dest = [s.cloud && 'Server', s.sd && s.sd.ok && s.sd.on && 'SD-Karte', s.usb_stream && 'USB', s.ble_linked && 'Bluetooth'].filter(Boolean);
+  const devRec = !!(s.clips && s.clips.rec > 0);       // ab 2.6: die laufende Aufnahme geht auch in den Flash
+  const m = s.mics, dest = [devRec && 'Gerät', s.cloud && 'Server', s.sd && s.sd.ok && s.sd.on && 'SD-Karte', s.usb_stream && 'USB', s.ble_linked && 'Bluetooth'].filter(Boolean);
   const hint = [];
   if (m && m.alive === 0) hint.push('<b style="color:var(--red)">Kein Mikrofon liefert Ton.</b> <a href="#" data-goto="diag">Diagnose</a> zeigt, woran es liegt.');
   else if (m && m.good >= 0 && m.good < m.of) hint.push(`<b style="color:var(--warn)">${m.good} von ${m.of} Mikrofonen ok.</b> <a href="#" data-goto="diag">Diagnose</a>`);
   else if (!m && silent && s.rec) hint.push('<b style="color:var(--red)">Die Mikrofone liefern nur Nullen.</b> <a href="#" data-goto="diag">Diagnose</a>');
   if (s.rec && !dest.length) hint.push('<b style="color:var(--warn)">Die Aufnahme läuft, aber nichts nimmt das Audio an</b> – kein Server verbunden' +
-    (s.sd && s.sd.fitted === false ? '' : ', keine SD-Karte') + '. Das Gerät hält nur die letzten 45 s vor.' + (s.clips ? ' Im Gerät speichern: <i>Kurzaufnahmen</i> unten.' : ''));
+    (s.sd && s.sd.fitted === false ? '' : ', keine SD-Karte') + '. Das Gerät hält nur die letzten 45 s vor.' + (s.clips ? ' Im Gerät speichern: <a href="#" data-goto="files">Aufnahmen</a>.' : ''));
+  if (s.skip_s > 0) hint.push(`<b style="color:var(--warn)">Aufnahme hat Lücken (${String(Math.round(s.skip_s * 10) / 10).replace('.', ',')} s).</b> <a href="#" data-goto="diag">Diagnose</a> zeigt, welcher Ausgang nicht hinterherkam.`);
   $('#stHint').innerHTML = hint.join('<br>'); $('#stHint').classList.toggle('hide', !hint.length);
   $('#setupBanner').classList.toggle('hide', !(s.setup && !savedSsid)); $('#hostHint').textContent = 'http://' + (s.wifi ? s.wifi.host : '');
   $('#sDev').innerHTML = rows([
@@ -882,7 +925,9 @@ function render() {
     ['Läuft seit', s.uptime != null ? dur(s.uptime) : '–'], ['Firmware', s.fw || '–']]);
   const w = s.wifi || {};
   $('#sNet').innerHTML = rows([
-    ['WLAN', w.up ? `${esc(w.ssid)} <span class="mut">${w.rssi} dBm · ${w.ip}</span>` : !savedSsid ? '<span class="mut">kein WLAN eingetragen</span>'
+    ['WLAN', w.on === false ? '<span class="mut">aus <a href="#" data-goto="settings">(Einstellungen)</a></span>'
+      : w.up ? `${esc(w.ssid)} <span class="mut">${w.rssi} dBm · ${w.ip}</span>` : !savedSsid ? '<span class="mut">kein WLAN eingetragen</span>'
+      : w.tries > 0 ? `<span style="color:var(--red)">„${esc(savedSsid)}“: ${esc(w.reason_text || 'Fehler')}</span> <span class="mut">· ${w.tries}×</span>`
       : w.searching ? `<span class="mut">sucht „${esc(savedSsid)}“ …</span>` : `<span class="mut">„${esc(savedSsid)}“ nicht verbunden</span>`],
     w.up && ['Adresse', `<a href="http://${w.host}">${w.host}</a>`],
     ['Server', !s.ws_enable ? 'aus' : !s.ws_url ? '<span style="color:var(--warn)">an, aber keine Adresse eingetragen</span>'
@@ -901,9 +946,31 @@ function render() {
     c.ok && c.src === 'klatscher' && ['Raum davor', c.noise.toFixed(0) + ' dBFS']]);
   const fitted = !s.sd || s.sd.fitted !== false;
   $('#form').sd.closest('.sw').classList.toggle('hide', !fitted);
-  $('nav button[data-t=files]').classList.toggle('hide', !fitted);
+  $('nav button[data-t=files]').classList.toggle('hide', !fitted && !s.clips);
+  $('#sdCard').classList.toggle('hide', !fitted);
+  recDestRender(dest);
   $('nav button[data-t=loc]').classList.toggle('hide', !HAS25());
-  apRender(); clipsRender(); devBtnRender();
+  apRender(); clipsRender(); devBtnRender(); wifiRender();
+}
+
+// ---------------- WLAN: Zustand der Verbindung (Felder ab Firmware 2.6, sonst nur up/ssid/rssi/ip) ----------------
+const ago = t => t < 60 ? `${t} s` : dur(t);
+const rssiTxt = r => `${String(r).replace('-', '−')} dBm (${r >= -60 ? 'gut' : r >= -70 ? 'mittel' : 'schwach'})`;
+function wifiInfo() {                                  // {st: Wort, cls: ok|warn|err|'', sub: eine Zeile (HTML)}
+  const s = ST, w = s.wifi || {}, saved = 'saved' in w ? w.saved : (CFG.wifi_ssid || w.ssid || ''), q = x => `„${esc(x)}“`;
+  const v26 = 'since_s' in w;
+  if (w.on === false) return { st: 'Aus', cls: '', sub: saved ? `Mit ${q(saved)} verbinden ist ausgeschaltet – Netz und Passwort bleiben gespeichert.` : 'Mit WLAN verbinden ist ausgeschaltet.' };
+  if (w.up) return { st: 'Verbunden', cls: 'ok', sub: [q(w.ssid), w.rssi ? rssiTxt(w.rssi) : '', w.channel ? `Kanal ${w.channel}` : '',
+    v26 && w.since_s >= 0 ? `seit ${ago(w.since_s)}` : ''].filter(Boolean).join(' · ') + (w.ip ? `<br>${esc(w.ip)}${w.host ? ` · ${esc(w.host)}` : ''}` : '') };
+  if (!saved) return { st: 'Nicht eingerichtet', cls: '', sub: 'Unten ein Netz suchen oder eintragen und das Passwort eingeben.' };
+  if (v26 && w.tries >= 3) return { st: 'Fehler', cls: 'err', sub: `${q(saved)}: ${esc(w.reason_text || 'Verbindung fehlgeschlagen')} · ${w.tries} ${w.tries === 1 ? 'Versuch' : 'Versuche'}` +
+    (w.searching ? ' · versucht es weiter' : '') };
+  return { st: 'Sucht …', cls: 'warn', sub: q(saved) + (v26 && w.down_s >= 0 ? ` · getrennt seit ${ago(w.down_s)}${w.reason_text ? ' – ' + esc(w.reason_text) : ''}` : '') };
+}
+function wifiRender() {
+  if (!ST.wifi) return;
+  const i = wifiInfo(), b = $('#wifiState b');
+  b.textContent = i.st; b.className = i.cls; $('#wifiState small').innerHTML = i.sub;
 }
 
 // ---------------- Einrichtungs-WLAN: Zustand in einer Zeile, ein Schalter ----------------
@@ -943,39 +1010,62 @@ async function poll() {
 const TEXT_KEYS = ['name', 'ws_url', 'ws_token', 'tz'];
 let BLE_OLD = false;                                  // Firmware bis 2.4.0: Bluetooth nur an/aus (an = 1)
 async function loadSettings() { try { CFG = await API.settings(); BLE_OLD = typeof CFG.ble === 'boolean'; fillForm(); } catch (e) { toast(e.message, true); } }
-// Bluetooth-Auswahl passend zur Firmware: ab 2.4.3 aus (0) / an (2). 2.4.1–2.4.2 kannten noch "automatisch" (1),
-// bis 2.4.0 gab es nur an/aus (an = 1).
+// Bluetooth-Schalter passend zur Firmware: ab 2.4.3 aus (0) / an (2). 2.4.1–2.4.2 kannten noch "automatisch" (1) –
+// das zeigt der Schalter als aus, mit einem Hinweis darunter. Bis 2.4.0 gab es nur an/aus (an = true, gesendet als 1).
+const bleOnValue = () => BLE_OLD ? '1' : '2';
 function bleFill() {
-  const el = fieldOf('ble'); if (!el || el === document.activeElement) return;
-  const cur = BLE_OLD ? (CFG.ble == 1 ? '1' : '0') : String(+CFG.ble || 0);
-  const o = [['0', 'aus (empfohlen)'], [BLE_OLD ? '1' : '2', 'an – Einrichtungs-WLAN und WLAN können abbrechen']];
-  if (!BLE_OLD && cur === '1') o.push(['1', 'automatisch (ältere Firmware)']);
-  const key = o.map(x => x[0]).join();
-  if (el.dataset.k !== key) { el.innerHTML = o.map(([v, t]) => `<option value="${v}">${t}</option>`).join(''); el.dataset.k = key; }
-  el.value = cur;
+  const el = fieldOf('ble'); if (!el || !('ble' in CFG)) return;
+  el.checked = BLE_OLD ? !!CFG.ble : +CFG.ble === 2;
+  $('#bleOld').classList.toggle('hide', BLE_OLD || +CFG.ble !== 1);
+}
+// Schalter + Regler: Der Schalter sendet 0 (aus) bzw. den zuletzt benutzten Wert, der Regler (1 … max) ist nur
+// sichtbar, solange der Schalter an ist. Der letzte Wert bleibt im Browser, damit „an“ wieder dort weitermacht.
+const SLIDER_SW = { touch: { sw: '#touchSw', def: 3 }, idle_min: { sw: '#idleSw', def: 5 } };
+function lastOn(k) { let v = 0; try { v = +localStorage.getItem('micarray.on.' + k); } catch (e) { } return v > 0 ? v : SLIDER_SW[k].def; }
+function rememberOn(k, v) { if (+v > 0) try { localStorage.setItem('micarray.on.' + k, String(+v)); } catch (e) { } }
+function slidersFill() {
+  for (const [k, o] of Object.entries(SLIDER_SW)) {
+    const el = fieldOf(k), sw = $(o.sw); if (!el || !(k in CFG)) continue;
+    const v = +CFG[k]; sw.checked = v > 0; rememberOn(k, v);
+    if (el !== document.activeElement) el.value = v > 0 ? v : lastOn(k);
+  }
+  $('#touchRow').classList.toggle('hide', !('touch' in CFG));   // Firmware ohne Touchfläche
+}
+// Abhängige Einstellungen nur zeigen, solange ihr Schalter an ist (DESIGN.md: direkt darunter)
+function deps() {
+  const f = $('#form');
+  $$('#form [data-dep]').forEach(d => { const sw = f.elements[d.dataset.dep] || $('#' + d.dataset.dep); d.classList.toggle('hide', !!sw && !sw.checked); });
+  const hasOn = 'wifi_on' in CFG;                     // „Mit WLAN verbinden“ ab Firmware 2.6
+  $('#wifiOnRow').classList.toggle('hide', !hasOn);
+  $('#wifiCreds').classList.toggle('hide', hasOn && !f.wifi_on.checked);
 }
 function fieldOf(k) { return $('#form').elements[k]; }
 function tick(el) {                                   // kleines „✓ gespeichert“ neben dem Feld
   const host = el.closest('.sw') ? el.closest('.sw').firstElementChild : (el.previousElementSibling && el.previousElementSibling.matches('label') ? el.previousElementSibling : null);
   if (!host) return;
   let t = host.querySelector('.tick');
-  if (!t) { t = document.createElement('span'); t.className = 'tick'; host.appendChild(t); }
+  if (!t) { t = document.createElement('span'); t.className = 'tick'; host.firstChild.after ? host.firstChild.after(t) : host.appendChild(t); }
   t.textContent = '✓ gespeichert'; t.style.opacity = 1;
   clearTimeout(t._t); t._t = setTimeout(() => { t.style.opacity = 0; }, 1600);
 }
 function revert(k) {
   const el = fieldOf(k); if (!el || !(k in CFG)) return;
-  if (k === 'ble') { bleFill(); return; }
-  if (el.type === 'checkbox') el.checked = !!CFG[k]; else if (el.type !== 'password') el.value = CFG[k];
-  ranges();
+  if (k === 'ble') bleFill();
+  else if (SLIDER_SW[k]) slidersFill();
+  else if (el.type === 'checkbox') el.checked = !!CFG[k]; else if (el.type !== 'password') el.value = CFG[k];
+  ranges(); deps();
 }
 async function apply(pairs, el) {                     // pairs: {key: value}
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(pairs)) p.append(k, v);
   try {
     const r = await API.save(p);
-    if (!r.ok) { toast(`Nicht übernommen: Wert bei „${r.key || '?'}“ ungültig`, true); Object.keys(pairs).forEach(revert); return false; }
-    for (const [k, v] of Object.entries(pairs)) if (!/pass/.test(k)) CFG[k] = fieldOf(k) && fieldOf(k).type === 'checkbox' ? v === '1' : (fieldOf(k) && fieldOf(k).type === 'range' ? +v : v);
+    if (!r.ok) { toast(r.key || !r.error ? `Nicht übernommen: Wert bei „${r.key || '?'}“ ungültig` : 'Nicht übernommen: ' + r.error, true); Object.keys(pairs).forEach(revert); return false; }
+    for (const [k, v] of Object.entries(pairs)) {
+      if (/pass/.test(k)) continue;
+      const f = fieldOf(k);
+      CFG[k] = k === 'ble' ? (BLE_OLD ? v === '1' : +v) : f && f.type === 'checkbox' ? v === '1' : f && f.type === 'range' ? +v : v;
+    }
     if (el) tick(el);
     if (r.restart) {
       toast('Übernommen – Gerät startet neu …');
@@ -987,21 +1077,21 @@ async function apply(pairs, el) {                     // pairs: {key: value}
 function fillForm() {
   const f = $('#form');
   for (const el of f.elements) {
-    if (!el.name || !(el.name in CFG) || el === document.activeElement) continue;   // was gerade bearbeitet wird, bleibt
+    if (!el.name || !(el.name in CFG) || el === document.activeElement || el.name === 'ble') continue;   // was gerade bearbeitet wird, bleibt
     if (el.type === 'checkbox') el.checked = !!CFG[el.name]; else if (el.type !== 'password') el.value = CFG[el.name];
   }
-  bleFill();
+  bleFill(); slidersFill();
   f.wifi_pass.value = ''; f.admin_pass.value = '';
   f.wifi_pass.placeholder = CFG.wifi_pass_set ? 'unverändert lassen' : '';
   $('#wpHint').textContent = CFG.wifi_pass_set ? '(gespeichert)' : '';
   $('#apHint').textContent = CFG.admin_pass_set ? '(eigenes gesetzt)' : '(bisher: Einrichtungscode)';
-  ranges(); wifiState();
+  ranges(); deps(); wifiState(); wifiRender();
 }
 function ranges() {
-  const f = $('#form'), i = +f.idle_min.value;
-  $('#idleV').textContent = i ? i + ' min' : 'nie';
+  const f = $('#form'), t = +f.touch.value;
+  $('#idleV').textContent = f.idle_min.value + ' min';
   $('#tapV').textContent = +f.tap.value <= 6 ? '(leicht)' : +f.tap.value >= 14 ? '(kräftig)' : '(mittel)';
-  if (f.touch) $('#touchV').textContent = +f.touch.value ? `(Schwelle ${f.touch.value} %${+f.touch.value <= 2 ? ', empfindlich' : +f.touch.value >= 8 ? ', unempfindlich' : ''})` : '(aus)';
+  $('#touchV').textContent = `(Schwelle ${t} %${t <= 2 ? ', empfindlich' : t >= 8 ? ', unempfindlich' : ''})`;
   $('#ledV').textContent = Math.round(f.led.value / 2.55) + ' %';
   $('#obV').textContent = Math.round(f.onboard_bright.value / 2.55) + ' %';
 }
@@ -1027,15 +1117,24 @@ async function applyAdmin() {
   if (await apply({ admin_pass: f.admin_pass.value }, f.admin_pass)) { f.admin_pass.value = ''; CFG.admin_pass_set = true; fillForm(); toast('Admin-Passwort gesetzt'); }
 }
 function settingChanged(el) {                         // Schalter, Regler, Texte
+  if (el.dataset.slider) {                            // Schalter vor einem Regler: aus = 0, an = letzter Wert
+    const k = el.dataset.slider, v = el.checked ? String(lastOn(k)) : '0';
+    fieldOf(k).value = el.checked ? v : lastOn(k); ranges(); deps();
+    apply({ [k]: v }, el);
+    return;
+  }
   const k = el.name; if (!k || /pass|wifi_ssid/.test(k)) return;
   let v;
-  if (el.type === 'checkbox') v = el.checked ? '1' : '0';
+  if (k === 'ble') v = el.checked ? bleOnValue() : '0';
+  else if (el.type === 'checkbox') v = el.checked ? '1' : '0';
   else v = el.value.trim();
   if (el.type !== 'checkbox' && String(CFG[k] ?? '') === v) return;   // nichts geändert -> nichts senden
   if (k === 'ble' && !confirm(v === '0' ? 'Bluetooth ausschalten? Läuft es gerade, startet das Gerät neu.' :
       'Bluetooth einschalten? Es braucht fast den ganzen freien Arbeitsspeicher – das Einrichtungs-WLAN und das WLAN können ' +
       'dann abbrechen (Handy: „Verbindungsfehler“). Das Gerät startet neu.')) { revert(k); return; }
-  apply({ [k]: v }, el);
+  if (SLIDER_SW[k]) rememberOn(k, v);
+  deps();
+  apply({ [k]: v }, el).then(ok => { if (ok && k === 'wifi_on') { setTimeout(poll, 400); setTimeout(poll, 2500); } });
 }
 
 async function scan() {
@@ -1062,7 +1161,7 @@ async function loadFiles() {
     const open = f.name === r.open, d = f.time > 1.6e9 ? new Date(f.time * 1000).toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' }) : '';
     const len = Math.round(Math.max(0, f.size - 44) / (16000 * 4 * 2));
     return `<tr><td class="n">${esc(f.name)}<br><span class="mut">${d} · ${dur(len)} · ${mb(Math.max(1, Math.round(f.size / 1048576)))}</span></td>
-      <td class="a">${open ? '<span class="mut">läuft</span>' : `<a class="b" href="dl?f=${encodeURIComponent(f.name)}" download>Laden</a> <button class="b warn" data-del="${esc(f.name)}">Löschen</button>`}</td></tr>`;
+      <td class="a">${open ? '<span class="mut">läuft</span>' : `<a class="b" href="dl?f=${encodeURIComponent(f.name)}" download title="Laden" aria-label="Laden">⬇</a> <button class="b warn" data-del="${esc(f.name)}" title="Löschen" aria-label="Löschen">🗑</button>`}</td></tr>`;
   }).join('') || '<tr><td class="mut">Noch keine Aufnahmen</td></tr>';
 }
 
@@ -1372,7 +1471,7 @@ function locDraw(now) {
 // ---------------- Kurzaufnahmen: im Flash des Geräts, abspielen und als WAV laden ----------------
 // Das Gerät speichert IMA-ADPCM (4 Bit je Sample, 4 Kanäle, 32 kB/s). Gängige Programme lesen das mit 4 Kanälen
 // nicht – die Seite entpackt es selbst und gibt eine normale WAV-Datei (16 Bit, 4 Kanäle) weiter.
-const CLIPS = { list: null, sig: '', cache: new Map(), loading: false, cur: null };
+const CLIPS = { list: null, groups: [], sig: '', cache: new Map(), loading: false, cur: null };
 const IMA_STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230,
   253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660,
   4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
@@ -1423,35 +1522,77 @@ function wavBlob(chs, rate) {                         // 16 Bit PCM, ein oder me
   return new Blob([b], { type: 'audio/wav' });
 }
 const kb = k => k >= 1024 ? (k / 1024).toFixed(1).replace('.', ',') + ' MB' : Math.round(k) + ' kB';
+// Wohin die Aufnahme geht – eine Zeile unter dem Aufnahme-Knopf. Läuft sie, die echten Ziele; sonst die, die beim
+// Start dazukommen. „Gerät“ ab Firmware 2.6 (status.clips.rec), da speichert jede Aufnahme auch im Flash.
+function recDestRender(dest) {
+  const s = ST, c = s.clips, v26 = !!(c && 'rec' in c), el = $('#recDest');
+  el.classList.toggle('hide', !s.device);
+  const plan = s.rec ? dest : [v26 && c.ready && 'Gerät', s.sd && s.sd.ok && s.sd.on && 'SD-Karte', s.ws_enable && s.ws_url && 'Server',
+                               s.usb_stream && 'USB', s.ble_linked && 'Bluetooth'].filter(Boolean);
+  $('#recDestT').innerHTML = plan.length ? `<span class="mut">Speichert in:</span> ${plan.join(' · ')}`
+    : '<span style="color:var(--warn)">Speichert nirgends</span> <span class="mut">– kein Server, keine SD-Karte</span>';
+  const bb = $('#clipBack');
+  bb.classList.toggle('hide', !c);
+  if (!c) return;
+  const back = c.busy && CLIPS.list && CLIPS.list.kind === 'back';
+  bb.textContent = back ? 'sichert …' : 'Letzte 15 s sichern';
+  bb.disabled = !c.ready || (v26 ? !!s.rec || back : c.busy) || !canTalk();
+  bb.title = v26 && s.rec ? 'Die laufende Aufnahme wird schon im Gerät gespeichert' : 'Die Mics hören immer mit: sichert, was in den letzten 15 Sekunden zu hören war';
+}
 function clipsRender() {
   const c = ST.clips, card = $('#clipCard');
   card.classList.toggle('hide', !c);
   if (!c) return;
+  const v26 = 'rec' in c;                              // ab 2.6 kein eigener Aufnahme-Knopf mehr: jede Aufnahme landet hier
+  $('#clipOld').classList.toggle('hide', v26);
   const back = c.busy && CLIPS.list && CLIPS.list.kind === 'back';
-  const rb = $('#clipRec'), bb = $('#clipBack');
+  const rb = $('#clipRec');
   rb.innerHTML = c.busy && !back ? `■ Stopp <span style="font-weight:400">(${Math.floor(c.rec_s)} s)</span>` : '<span style="color:var(--red)">●</span> Aufnehmen';
   rb.className = 'b' + (c.busy && !back ? ' rec' : '');
   rb.disabled = !c.ready || back || !canTalk();
-  bb.textContent = back ? 'sichert …' : 'Letzte 15 s sichern';
-  bb.disabled = !c.ready || c.busy || !canTalk();
-  const sig = [c.n, c.busy, c.ready].join();
+  const sig = [c.n, c.busy, c.ready, c.rec].join();
   if (sig !== CLIPS.sig) { CLIPS.sig = sig; clipsLoad(); }
 }
+// Ab 2.6 sind Aufnahmen in Teile zu ~30 s geschnitten (rec = Nummer der Aufnahme, part = 1…n). Eine Gruppe = eine
+// Aufnahme; Einträge mit rec 0 (Letzte 15 s, Dateien von 2.5) stehen für sich. Schlüssel: 'rec<n>' oder der Dateiname.
+function clipGroups(list) {
+  const m = new Map();
+  for (const c of list) {
+    const k = c.rec > 0 ? 'rec' + c.rec : c.name;
+    if (!m.has(k)) m.set(k, { key: k, rec: c.rec > 0 ? c.rec : 0, parts: [] });
+    m.get(k).parts.push(c);
+  }
+  const g = [...m.values()];
+  for (const x of g) {
+    x.parts.sort((a, b) => (a.part || 0) - (b.part || 0) || (a.name < b.name ? -1 : 1));
+    x.secs = x.parts.reduce((t, c) => t + c.secs, 0); x.bytes = x.parts.reduce((t, c) => t + c.bytes, 0);
+    x.time = x.parts[0].time; x.last = x.parts[x.parts.length - 1].name;
+    x.title = x.rec ? `Aufnahme ${x.rec}` : x.parts[0].name.replace(/\.ima$/, '');
+    x.cut = x.rec && x.parts[0].part > 1;             // Anfang wegen vollem Speicher schon gelöscht
+  }
+  return g.sort((a, b) => (a.last < b.last ? 1 : -1));   // neueste zuerst (die Dateinummern steigen)
+}
+const secsTxt = t => { if (t < 59.95) return t.toFixed(1).replace('.', ',') + ' s'; const r = Math.round(t); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')} min`; };
 async function clipsLoad() {
   let r;
   try { r = await API.clips(); } catch (e) { return; }
   if (!r || r.ok === false || !Array.isArray(r.clips)) return;
-  CLIPS.list = r;
-  const n = r.clips.length;
+  CLIPS.list = r; CLIPS.groups = clipGroups(r.clips);
+  const v26 = 'rec' in r, n = CLIPS.groups.length, running = ST.clips && ST.clips.rec > 0 ? ST.clips.rec : 0;
   $('#clipInfo').innerHTML = !r.ready ? 'Flash-Speicher nicht bereit – beim allerersten Start wird er eingerichtet (ca. 1 min). Bleibt das so: Diagnose → Bauteile.'
-    : `${n ? n + (n === 1 ? ' Aufnahme' : ' Aufnahmen') : 'Noch keine Aufnahmen'} · ${kb(r.free_kb)} frei` +
-      ` <span class="mut">– höchstens ${r.max_s} s je Aufnahme. Wird der Platz knapp, ersetzt die neue die älteste; ${kb(r.reserve_kb)} bleiben immer frei.</span>`;
-  $('#clipList').innerHTML = r.clips.map(c => {
-    const d = c.time > 1.6e9 ? new Date(c.time * 1000).toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' }) + ' · ' : '';
-    return `<div class="clip${CLIPS.cur === c.name ? ' cur' : ''}"><div class="n">${esc(c.name.replace(/\.ima$/, ''))}<small>${d}${c.secs.toFixed(1).replace('.', ',')} s · ${kb(c.bytes / 1024)}</small></div>
-      <button class="b" data-cplay="${esc(c.name)}" title="Anhören" aria-label="Anhören">▶</button>
-      <button class="b" data-cdl="${esc(c.name)}" title="Als WAV-Datei laden (16 Bit, 4 Kanäle)" aria-label="Laden">⬇</button>
-      <button class="b warn" data-cdel="${esc(c.name)}" title="Löschen" aria-label="Löschen">✕</button></div>`;
+    : `${n ? n + (n === 1 ? ' Aufnahme' : ' Aufnahmen') : 'Noch keine Aufnahmen'} · ${kb(r.free_kb)} frei` + (v26
+      ? ` <span class="mut">– jede Aufnahme landet auch hier, in Teilen zu ${r.max_s} s. Wird der Platz knapp, weichen die ältesten Teile; ${kb(r.reserve_kb)} bleiben immer frei.</span>`
+      : ` <span class="mut">– höchstens ${r.max_s} s je Aufnahme. Wird der Platz knapp, ersetzt die neue die älteste; ${kb(r.reserve_kb)} bleiben immer frei.</span>`);
+  const pending = running && !CLIPS.groups.some(g => g.rec === running)
+    ? `<div class="clip"><div class="n">Aufnahme ${running} <span class="st ok">läuft</span><small>Der erste Teil erscheint nach ${r.max_s} s.</small></div></div>` : '';
+  $('#clipList').innerHTML = pending + CLIPS.groups.map(g => {
+    const d = g.time > 1.6e9 ? new Date(g.time * 1000).toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' }) + ' · ' : '';
+    const live = g.rec && g.rec === running, k = esc(g.key);
+    const extra = (g.parts.length > 1 ? ` · ${g.parts.length} Teile` : '') + (g.cut ? ' · Anfang überschrieben (Speicher voll)' : '');
+    return `<div class="clip${CLIPS.cur === g.key ? ' cur' : ''}"><div class="n">${esc(g.title)}${live ? ' <span class="st ok">läuft</span>' : ''}<small>${d}${secsTxt(g.secs)} · ${kb(g.bytes / 1024)}${extra}</small></div>
+      <button class="b" data-cplay="${k}" title="Anhören" aria-label="Anhören">▶</button>
+      <button class="b" data-cdl="${k}" title="Als WAV-Datei laden (16 Bit, 4 Kanäle)" aria-label="Laden">⬇</button>
+      <button class="b warn" data-cdel="${k}" title="${live ? 'Läuft noch – erst die Aufnahme beenden' : 'Löschen'}" aria-label="Löschen"${live ? ' disabled' : ''}>🗑</button></div>`;
   }).join('');
   clipsRender();
 }
@@ -1481,21 +1622,33 @@ async function clipBytes(c, prog) {
   await Promise.all([worker(), worker(), worker()]);
   return out.subarray(0, end);
 }
-async function clipData(name) {
-  if (CLIPS.cache.has(name)) return CLIPS.cache.get(name);
-  const c = CLIPS.list && CLIPS.list.clips.find(x => x.name === name); if (!c) throw new Error('nicht mehr da');
+// Eine Aufnahme laden: jeden Teil holen und entpacken, dann die Samples aneinanderhängen
+async function clipData(key) {
+  const g = CLIPS.groups && CLIPS.groups.find(x => x.key === key); if (!g) throw new Error('nicht mehr da');
+  const ck = g.parts.map(c => c.name).join();
+  if (CLIPS.cache.has(ck)) return CLIPS.cache.get(ck);
   if (CLIPS.loading) throw new Error('Es wird gerade eine Aufnahme geladen');
   CLIPS.loading = true;
   const pr = $('#clipProg'); pr.classList.remove('hide'); pr.firstChild.style.width = '0';
   try {
-    const d = imaDecode(await clipBytes(c, f => pr.firstChild.style.width = Math.round(Math.min(1, f) * 100) + '%'));
-    CLIPS.cache.set(name, d); while (CLIPS.cache.size > 2) CLIPS.cache.delete(CLIPS.cache.keys().next().value);
+    const parts = []; let done = 0;
+    for (const c of g.parts) {
+      parts.push(imaDecode(await clipBytes(c, f => pr.firstChild.style.width = Math.round(Math.min(1, (done + f * c.bytes) / g.bytes) * 100) + '%')));
+      done += c.bytes;
+    }
+    const p0 = parts[0];
+    if (parts.some(p => p.ch !== p0.ch || p.rate !== p0.rate)) throw new Error('Teile passen nicht zusammen');
+    const frames = parts.reduce((t, p) => t + p.frames, 0), pcm = Array.from({ length: p0.ch }, () => new Int16Array(frames));
+    let o = 0; for (const p of parts) { for (let c = 0; c < p0.ch; c++) pcm[c].set(p.pcm[c].subarray(0, p.frames), o); o += p.frames; }
+    const d = { ch: p0.ch, rate: p0.rate, frames, pcm };
+    CLIPS.cache.set(ck, d); while (CLIPS.cache.size > 2) CLIPS.cache.delete(CLIPS.cache.keys().next().value);
     return d;
   } finally { CLIPS.loading = false; pr.classList.add('hide'); }
 }
-async function clipPlay(name) {
-  let d; try { d = await clipData(name); } catch (e) { toast(e.message, true); return; }
-  CLIPS.cur = name;
+const clipTitle = key => { const g = CLIPS.groups && CLIPS.groups.find(x => x.key === key); return g ? g.title : key.replace(/\.ima$/, ''); };
+async function clipPlay(key) {
+  let d; try { d = await clipData(key); } catch (e) { toast(e.message, true); return; }
+  CLIPS.cur = key;
   const sel = $('#clipCh').value, n = d.frames, mono = new Int16Array(n);
   const src = sel === 'mix' ? d.pcm : [d.pcm[+sel]];
   let peak = 1;
@@ -1504,21 +1657,27 @@ async function clipPlay(name) {
   if (gain > 1.05) for (let i = 0; i < n; i++) mono[i] = mono[i] * gain;
   const a = $('#clipAudio'); if (a._url) URL.revokeObjectURL(a._url);
   a._url = a.src = URL.createObjectURL(wavBlob([mono], d.rate));
-  $('#clipNow').textContent = `${name.replace(/\.ima$/, '')} · ${sel === 'mix' ? 'alle Mics' : 'Mic ' + (+sel + 1)}` + (gain > 1.05 ? ` · zum Anhören ${Math.round(20 * Math.log10(gain))} dB lauter` : '');
+  $('#clipNow').textContent = `${clipTitle(key)} · ${sel === 'mix' ? 'alle Mics' : 'Mic ' + (+sel + 1)}` + (gain > 1.05 ? ` · zum Anhören ${Math.round(20 * Math.log10(gain))} dB lauter` : '');
   $('#clipPlay').classList.remove('hide');
-  $$('#clipList .clip').forEach(e => e.classList.toggle('cur', !!e.querySelector(`[data-cplay="${CSS.escape(name)}"]`)));
+  $$('#clipList .clip').forEach(e => e.classList.toggle('cur', !!e.querySelector(`[data-cplay="${CSS.escape(key)}"]`)));
   a.play().catch(() => { });
 }
-async function clipDownload(name) {
-  let d; try { d = await clipData(name); } catch (e) { toast(e.message, true); return; }
+async function clipDownload(key) {
+  let d; try { d = await clipData(key); } catch (e) { toast(e.message, true); return; }
   const a = document.createElement('a'), url = URL.createObjectURL(wavBlob(d.pcm, d.rate));
-  a.href = url; a.download = name.replace(/\.ima$/, '.wav'); document.body.appendChild(a); a.click(); a.remove();
+  a.href = url; a.download = (/^rec\d+$/.test(key) ? 'aufnahme_' + key.slice(3).padStart(4, '0') : key.replace(/\.ima$/, '')) + '.wav';
+  document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-async function clipDelete(name) {
-  if (!confirm(`„${name.replace(/\.ima$/, '')}“ löschen?`)) return;
-  try { const r = await API.clipDel(name); toast(r.ok ? 'Gelöscht' : r.error || 'Löschen fehlgeschlagen', !r.ok); } catch (e) { toast(e.message, true); }
-  CLIPS.cache.delete(name); if (CLIPS.cur === name) { CLIPS.cur = null; $('#clipPlay').classList.add('hide'); $('#clipAudio').pause(); }
+async function clipDelete(key) {
+  const g = CLIPS.groups && CLIPS.groups.find(x => x.key === key); if (!g) return;
+  if (!confirm(`„${g.title}“ löschen?` + (g.parts.length > 1 ? ` (${g.parts.length} Teile)` : ''))) return;
+  let err = '';
+  for (const c of g.parts) {
+    try { const r = await API.clipDel(c.name); if (!r.ok) err = r.error || 'Löschen fehlgeschlagen'; } catch (e) { err = e.message; }
+  }
+  toast(err || 'Gelöscht', !!err);
+  if (CLIPS.cur === key) { CLIPS.cur = null; $('#clipPlay').classList.add('hide'); $('#clipAudio').pause(); }
   setTimeout(poll, 300); clipsLoad();
 }
 
@@ -1526,7 +1685,7 @@ function show(t) {
   if (t !== tab) fwJustChecked = false;
   tab = t; $$('nav button').forEach(b => b.classList.toggle('act', b.dataset.t === t));
   $$('main section').forEach(s => s.classList.toggle('hide', s.id !== 't-' + t));
-  if (t === 'files') loadFiles().catch(e => toast(e.message, true));
+  if (t === 'files') { if (ST.clips) clipsLoad(); if (!$('#sdCard').classList.contains('hide')) loadFiles().catch(e => toast(e.message, true)); }
   if (t === 'diag') { connRender(); pollDiag(true); lastDiag = Date.now(); }
   if (t === 'diag' || t === 'loc') pollLvl();
   if (t === 'loc') locStart();
@@ -1579,7 +1738,8 @@ $('#scanBtn').onclick = scan; $('#fwBtn').onclick = () => upload();
 $('#fwSel').onchange = fwChoose; $('#otaSel').onchange = otaNetRender; $('#otaNetBtn').onclick = otaNet;
 $('#serBtn').onclick = () => SER.connect();
 $('#devBtn').onclick = e => { e.stopPropagation(); devMenu($('#devMenu').classList.contains('hide')); };
-$('#devMenu').onclick = e => { const b = e.target.closest('[data-dev]'); if (b) devPick(b.dataset.dev); };
+$('#devMenu').onclick = e => { const f = e.target.closest('[data-forget]'); if (f) { devForget(f.dataset.forget); return; }
+  const b = e.target.closest('[data-dev]'); if (b) devPick(b.dataset.dev); };
 document.addEventListener('click', e => { if (!e.target.closest('#devMenu,#devBtn')) devMenu(false); });
 $('#ledTestBtn').onclick = () => cmd('ledtest');
 $('#fullBtn').onclick = () => pollDiag(true);

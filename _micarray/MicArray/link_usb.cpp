@@ -142,7 +142,7 @@ static void usbTask(void*) {
     if (G.usbStream && pkt) {
       if (!wasStreaming) { pos = gLog.head(); seq = 0; wasStreaming = true; }
       uint32_t n;
-      while ((n = gLog.read(pos, pcm, frames)) > 0) {
+      while ((n = gLog.read(pos, pcm, frames, AR_USB)) > 0) {
         fillHeader(*(PacketHeader*)pkt, seq++, (uint32_t)(pos - n), (uint16_t)n, 0);
         Serial.write(pkt, sizeof(PacketHeader) + n * NUM_CH * 2);
         if (n < frames) break;

@@ -185,6 +185,7 @@ static void shutdownAndSleep(const char* why) {
   imuClearLatch();
   delay(20);
   if (tap && digitalRead(PIN_IMU_INT) == HIGH) imuClearLatch();
+  healthCleanSleep(millis());                    // sauber beendet: seltene Abstürze nicht über Sitzungen sammeln
   Serial.flush();
   Serial0.flush();
   powerDeepSleep(tap, touchCanWake());
@@ -289,7 +290,8 @@ static void setupApLoop(uint32_t now) {
   }
   bool cfg = wifiConfigured();
   if (G.wifiUp) autoSuppressed = false;
-  if (G.wifiUp || !cfg || healthState(M_WIFI) != ModState::Ok) wifiDownSince = 0;
+  // „Mit WLAN verbinden“ aus: kein „gespeichertes WLAN nicht erreichbar“ – es wird ja gar nicht gesucht
+  if (G.wifiUp || !wifiStationOn() || healthState(M_WIFI) != ModState::Ok) wifiDownSince = 0;
   else if (!wifiDownSince) wifiDownSince = now ? now : 1;      // 0 heißt "verbunden"
   bool autoBoot = bootApUntil && (int32_t)(bootApUntil - now) > 0;
   bool autoDown = wifiDownSince && now - wifiDownSince > WIFI_FALLBACK_S * 1000UL;
@@ -362,6 +364,7 @@ void setup() {
   if (healthMayStart(M_NVS)) {
     healthEnter(M_NVS); settingsLoad(); identBegin(true); healthLeave(M_NVS, ModState::Ok);
   } else { settingsDefaults(); identBegin(false); }
+  apiBegin();                                    // Sperre für Einstellungs-Änderungen (Web und USB gleichzeitig)
   feedLoopWDT();
 
   // Touchfläche gleich zu Beginn: nach dem Wecken per Touch muss der Finger noch aufliegen, sonst war es Störung
@@ -462,7 +465,7 @@ void setup() {
                    "in den Einstellungen aus (braucht fast den ganzen Arbeitsspeicher)");
   feedLoopWDT();
   if (healthMayStart(M_WIFI)) {                 // der Funk startet im WLAN-Task (auch dort überwacht)
-    healthSet(M_WIFI, ModState::Off, "startet im Hintergrund");
+    healthSet(M_WIFI, ModState::Off, wifiConfigured() && !S.wifiOn ? "„Mit WLAN verbinden“ aus" : "startet im Hintergrund");
     wsLinkBegin();
   }
 
@@ -533,6 +536,8 @@ void loop() {
     restartAt = 0;
     stopRecording();
     waitWhile(storageBusy, 100);
+    clipsStop();
+    waitWhile(clipsBusy, 100);                   // Aufnahme / Kurzaufnahme im Gerät sauber abschließen
     waitWhile(wsLinkBusy, 250);
     wsLinkStop();
     ledsOff();

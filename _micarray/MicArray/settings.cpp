@@ -17,6 +17,7 @@ void settingsDefaults() {
   copyStr(S.name, sizeof(S.name), "");
   copyStr(S.wifiSsid, sizeof(S.wifiSsid), WIFI_SSID);
   copyStr(S.wifiPass, sizeof(S.wifiPass), WIFI_PASS);
+  S.wifiOn = true;
   S.wsEnable = true;
   copyStr(S.wsUrl, sizeof(S.wsUrl), WS_URL);
   S.bleMode = 0;                                // Bluetooth aus ab Werk (siehe bleWanted)
@@ -44,6 +45,7 @@ void settingsLoad() {
   getS(p, "name", S.name, sizeof(S.name));
   getS(p, "ssid", S.wifiSsid, sizeof(S.wifiSsid));
   getS(p, "wpass", S.wifiPass, sizeof(S.wifiPass));
+  S.wifiOn = p.getBool("wifion", S.wifiOn);
   S.wsEnable = p.getBool("ws_en", S.wsEnable);
   getS(p, "ws_url", S.wsUrl, sizeof(S.wsUrl));
   getS(p, "ws_tok", S.wsToken, sizeof(S.wsToken));
@@ -72,6 +74,7 @@ void settingsSave() {
   p.putString("name", S.name);
   p.putString("ssid", S.wifiSsid);
   p.putString("wpass", S.wifiPass);
+  p.putBool("wifion", S.wifiOn);
   p.putBool("ws_en", S.wsEnable);
   p.putString("ws_url", S.wsUrl);
   p.putString("ws_tok", S.wsToken);
@@ -126,6 +129,7 @@ bool settingsSet(const char* k, const char* v, bool* restart) {
   else if (!strcmp(k, "wifi_ssid")) { copyStr(S.wifiSsid, sizeof(S.wifiSsid), v); }
   else if (!strcmp(k, "wifi_pass")) { if (!*v) return true;            // leer = unverändert
                                       copyStr(S.wifiPass, sizeof(S.wifiPass), v); }
+  else if (!strcmp(k, "wifi_on"))   { S.wifiOn = toBool(v); }
   else if (!strcmp(k, "ws_enable")) { S.wsEnable = toBool(v); }
   else if (!strcmp(k, "ws_url"))    { char h[64], pa[64]; uint16_t po; bool ssl;
                                       if (*v && !parseWsUrl(v, h, sizeof(h), &po, pa, sizeof(pa), &ssl)) return false;
@@ -180,10 +184,10 @@ size_t settingsJson(char* out, size_t len) {
   jstr(a, sizeof(a), S.name); jstr(b, sizeof(b), S.wifiSsid); jstr(c, sizeof(c), S.wsUrl);
   jstr(d, sizeof(d), S.wsToken); jstr(e, sizeof(e), S.tz);
   return snprintf(out, len,
-    "{\"name\":%s,\"wifi_ssid\":%s,\"wifi_pass_set\":%s,\"ws_enable\":%s,\"ws_url\":%s,\"ws_token\":%s,"
+    "{\"name\":%s,\"wifi_ssid\":%s,\"wifi_pass_set\":%s,\"wifi_on\":%s,\"ws_enable\":%s,\"ws_url\":%s,\"ws_token\":%s,"
     "\"ble\":%u,\"sd\":%s,\"cal\":%s,\"rec_on_usb\":%s,\"idle_min\":%u,\"tap\":%u,\"led\":%u,"
     "\"onboard_led\":%s,\"onboard_bright\":%u,\"tz\":%s,\"admin_pass_set\":%s,\"bench\":%s,\"touch\":%u}",
-    a, b, S.wifiPass[0] ? "true" : "false", S.wsEnable ? "true" : "false", c, d,
+    a, b, S.wifiPass[0] ? "true" : "false", S.wifiOn ? "true" : "false", S.wsEnable ? "true" : "false", c, d,
     (unsigned)S.bleMode, S.sdEnable ? "true" : "false", S.calEnable ? "true" : "false",
     S.recOnUsb ? "true" : "false", (unsigned)S.idleMin, (unsigned)S.tap, (unsigned)S.led,
     S.onboardLed ? "true" : "false", (unsigned)S.onboardBright, e, S.adminPass[0] ? "true" : "false",
@@ -232,6 +236,7 @@ const char* setupCodeShown() { return codeReady ? code : ""; }
 
 const char* adminPassword() { return S.adminPass[0] ? S.adminPass : setupCode(); }
 bool wifiConfigured() { return S.wifiSsid[0] != 0; }
+bool wifiStationOn() { return wifiConfigured() && S.wifiOn; }
 
 bool parseWsUrl(const char* url, char* host, size_t hostLen, uint16_t* port, char* path, size_t pathLen, bool* ssl) {
   const char* p = url;

@@ -13,6 +13,7 @@
 //   SIM_WAKE   none|tap|vbus|timer|touch                               (nach Tiefschlaf)
 //   SIM_RUN_MS so lange (virtuell, ab Ende von setup) laufen, dann "ran"   (Standard 4000)
 //   SIM_CMDS   Befehle an die COM-Buchse, ms ab Ende von setup: "1500:@diag full|3000:GUARD_CLEAR"
+//              "WSRX <text>" = Nachricht vom WebSocket-Server (Antworten des Geräts: "@wstx <text>")
 //   SIM_FW     Firmware-Kennung (ELF-SHA256), Standard 5e1f…
 // =====================================================================
 #include <Arduino.h>
@@ -253,7 +254,19 @@ static std::string urlDec(const std::string& x) {
   }
   return o;
 }
+// Simulierte Nachrichten vom WebSocket-Server ("WSRX <text>" in SIM_CMDS), zugestellt in WebSocketsClient::loop()
+static std::vector<std::string> wsQ; static std::mutex wsMx;
+bool simWsTake(std::string& out) {
+  std::lock_guard<std::mutex> l(wsMx);
+  if (wsQ.empty()) return false;
+  out = wsQ.front(); wsQ.erase(wsQ.begin()); return true;
+}
+void simWsSent(const char* t) {
+  std::lock_guard<std::mutex> l(outMx);
+  fprintf(stdout, "@wstx %s\n", t);
+}
 static void queueCmd(const std::string& t) {           // inMx gehalten
+  if (t.rfind("WSRX ", 0) == 0) { std::lock_guard<std::mutex> l(wsMx); wsQ.push_back(t.substr(5)); return; }
   if (t.rfind("HTTP ", 0) != 0) { inBuf += t + "\n"; return; }
   SimHttpReq r; std::vector<std::string> w; size_t a = 5;
   while (a < t.size()) { size_t b = t.find(' ', a); if (b == std::string::npos) b = t.size(); if (b > a) w.push_back(t.substr(a, b - a)); a = b + 1; }
@@ -526,7 +539,21 @@ WiFiClass WiFi; MDNSResponder MDNS; ArduinoOTAClass ArduinoOTA; SDFS SD; UpdateC
 static std::recursive_mutex wifiMx;
 static int wMode = 0, wTries = 0;
 static bool wAp = false, wAuto = true, wConn = false, wTrying = false;
-static std::string wSsid; static uint32_t wTryEnd = 0, wDisturb = 0; static bool wFlagged = false;
+static std::string wSsid, wPass; static uint32_t wTryEnd = 0, wDisturb = 0; static bool wFlagged = false;
+static std::vector<std::pair<int, NetworkEventFuncCb>> wHandlers;
+// Wie der echte Treiber: jeder gescheiterte Versuch und jede Trennung meldet ARDUINO_EVENT_WIFI_STA_DISCONNECTED mit Grund
+// (ESP-IDF: 8 ASSOC_LEAVE = selbst getrennt, 15 4WAY_HANDSHAKE_TIMEOUT = Passwort falsch, 200 BEACON_TIMEOUT = Verbindung
+// abgerissen, 201 NO_AP_FOUND). Der echte meldet im eigenen Ereignis-Task; hier gleich – der Handler merkt sich ohnehin nur Zahlen.
+static void wEvent(uint8_t reason) {
+  arduino_event_info_t info{};
+  info.wifi_sta_disconnected.reason = reason;
+  info.wifi_sta_disconnected.ssid_len = (uint8_t)std::min<size_t>(wSsid.size(), 32);
+  memcpy(info.wifi_sta_disconnected.ssid, wSsid.data(), info.wifi_sta_disconnected.ssid_len);
+  char b[120]; snprintf(b, sizeof(b), "# [sim] WLAN-Ereignis: getrennt, Grund %u\n", (unsigned)reason);
+  sim_out(0, b, strlen(b));
+  for (auto& h : wHandlers)
+    if (h.first == ARDUINO_EVENT_WIFI_STA_DISCONNECTED || h.first == ARDUINO_EVENT_MAX) h.second(ARDUINO_EVENT_WIFI_STA_DISCONNECTED, info);
+}
 bool WiFiClass::mode(wifi_mode_t m) {
   static bool started = false;
   if (m != WIFI_OFF && !started) {
@@ -537,7 +564,7 @@ bool WiFiClass::mode(wifi_mode_t m) {
   }
   std::lock_guard<std::recursive_mutex> l(wifiMx);
   wMode = m; if (!(m & WIFI_AP)) wAp = false;
-  if (!(m & WIFI_STA)) { wConn = wTrying = false; }
+  if (!(m & WIFI_STA)) { bool was = wConn; wConn = wTrying = false; if (was) wEvent(8); }
   return true;
 }
 int WiFiClass::getMode() { std::lock_guard<std::recursive_mutex> l(wifiMx); return wMode | (wAp ? WIFI_AP : 0); }
@@ -545,6 +572,11 @@ static uint8_t phones() { return wAp && inWindows("phone") ? 1 : 0; }
 static bool netThere() {
   std::string n = sim_str("net");
   return !n.empty() && n == wSsid && !inWindows("net_gone");
+}
+static bool passOk() {                        // net_badpass: Passwort falsch; net_badpass:<pw>: nur <pw> passt
+  if (!sim_fail("net_badpass")) return true;
+  std::string p = sim_str("net_badpass");
+  return !p.empty() && p == wPass;
 }
 static void wTry() {                         // ein Verbindungsversuch: der Funk sucht ~3 s auf allen Kanälen
   wTrying = true; wTryEnd = sim_millis() + 3000; wTries++; wFlagged = false; wDisturb = 0;
@@ -561,22 +593,49 @@ static void wStep() {
       const char* m = "# [sim] WLAN-Suche läuft weiter – STÖRT das Handy im Einrichtungs-WLAN\n"; sim_out(0, m, strlen(m));
     }
   } else wDisturb = 0;
-  if (wConn && !netThere()) { wConn = false; if (wAuto) wTry(); }
+  if (wConn && !netThere()) { wConn = false; wEvent(200); if (wAuto) wTry(); }
   if (wTrying && (int32_t)(sim_millis() - wTryEnd) >= 0) {
     wTrying = false;
-    if (netThere()) wConn = true;
-    else if (wAuto) wTry();                    // wie Arduino bei "AP nicht gefunden": gleich nochmal
+    if (netThere() && passOk()) wConn = true;
+    else {
+      wEvent(netThere() ? 15 : 201);
+      if (wAuto) wTry();                       // wie Arduino bei "AP nicht gefunden" / Handshake: gleich nochmal
+    }
   }
 }
-void WiFiClass::begin(const char* s, const char*) { std::lock_guard<std::recursive_mutex> l(wifiMx); wSsid = s ? s : ""; wConn = false; wTry(); }
+void WiFiClass::begin(const char* s, const char* p) {
+  std::lock_guard<std::recursive_mutex> l(wifiMx);
+  bool was = wConn;
+  wSsid = s ? s : ""; wPass = p ? p : ""; wConn = false;
+  if (was) wEvent(8);
+  wTry();
+}
 int WiFiClass::status() {
   std::lock_guard<std::recursive_mutex> l(wifiMx); wStep();
   return wConn ? WL_CONNECTED : wTrying ? WL_DISCONNECTED : wSsid.empty() ? WL_IDLE_STATUS : WL_NO_SSID_AVAIL;
 }
-bool WiFiClass::reconnect() { std::lock_guard<std::recursive_mutex> l(wifiMx); if (wSsid.empty()) return false; wConn = false; wTry(); return true; }
+bool WiFiClass::reconnect() {
+  std::lock_guard<std::recursive_mutex> l(wifiMx);
+  if (wSsid.empty()) return false;
+  bool was = wConn; wConn = false;
+  if (was) wEvent(8);
+  wTry(); return true;
+}
 void WiFiClass::setAutoReconnect(bool on) { std::lock_guard<std::recursive_mutex> l(wifiMx); wAuto = on; }
 bool WiFiClass::getAutoReconnect() { return wAuto; }
-bool WiFiClass::disconnect(bool) { std::lock_guard<std::recursive_mutex> l(wifiMx); wConn = wTrying = false; return true; }
+bool WiFiClass::disconnect(bool) {           // der echte meldet dann ASSOC_LEAVE (8) – hier auch mitten in der Suche (ungünstigster Fall)
+  std::lock_guard<std::recursive_mutex> l(wifiMx);
+  bool was = wConn || wTrying; wConn = wTrying = false;
+  if (was) wEvent(8);
+  return true;
+}
+int WiFiClass::onEvent(NetworkEventFuncCb cb, arduino_event_id_t ev) {
+  std::lock_guard<std::recursive_mutex> l(wifiMx);
+  wHandlers.push_back({(int)ev, cb});
+  return (int)wHandlers.size();
+}
+String WiFiClass::SSID() { std::lock_guard<std::recursive_mutex> l(wifiMx); return String(wSsid.c_str()); }
+int32_t WiFiClass::RSSI() { std::lock_guard<std::recursive_mutex> l(wifiMx); return wConn ? (int32_t)sim_param("rssi", -58) : 0; }
 bool WiFiClass::softAP(const char*, const char*) { std::lock_guard<std::recursive_mutex> l(wifiMx); wAp = true; return true; }
 bool WiFiClass::softAPdisconnect(bool) { std::lock_guard<std::recursive_mutex> l(wifiMx); wAp = false; return true; }
 uint8_t WiFiClass::softAPgetStationNum() { std::lock_guard<std::recursive_mutex> l(wifiMx); return phones(); }
@@ -637,7 +696,8 @@ bool Preferences::get(const char* k, char* out, size_t n) {
 }
 void Preferences::put(const char* k, const char* v) {
   if (ro_) return;
-  std::lock_guard<std::mutex> l(nvsMx); auto m = nvsRead(); m[std::string(ns_) + "/" + k] = v; nvsWrite(m);
+  { std::lock_guard<std::mutex> l(nvsMx); auto m = nvsRead(); m[std::string(ns_) + "/" + k] = v; nvsWrite(m); }
+  if (sim_fail("nvs_slow")) sim_sleep_ms(30);           // langsamer Flash: Speichern aller Einstellungen ≈ 0,6 s
 }
 
 // ---------------- Start ----------------

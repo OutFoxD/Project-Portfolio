@@ -3,6 +3,18 @@
 Neueste zuerst. Je Version eine Überschrift „## x.y.z“ und darunter Punkte – daraus baut der Workflow den Changelog
 im Web-Tool und auf der Update-Seite des Geräts (tools/fw_archive.py).
 
+## 2.6.0
+- Jede Aufnahme wird jetzt auch im Gerät gespeichert, in Teilen zu 30 s; ist der Speicher voll, weichen die ältesten. Neuer Reiter „Aufnahmen“: Gerät und SD-Karte an einem Ort, die Teile einer Aufnahme werden zum Anhören und Laden zusammengesetzt.
+- Unter dem Aufnahme-Knopf steht, wohin gespeichert wird; „Letzte 15 s sichern“ gleich daneben.
+- WLAN: Die Karte zeigt zuerst den Zustand – verbunden (Signal, Kanal, seit wann), sucht, Fehler mit Grund (z. B. „Passwort falsch?“, „Netz nicht gefunden“) und Fehlversuchen. Die Diagnose meldet wiederholte Fehlversuche.
+- Neuer Schalter „Mit WLAN verbinden“: WLAN aus, ohne die Zugangsdaten zu vergessen.
+- Alle An/Aus-Einstellungen sind Schalter (auch Bluetooth); Touchfläche und automatisches Ausschalten haben einen Schalter und einen Regler, der nur sichtbar ist, wenn sie an sind. Was zu einem Schalter gehört, erscheint erst, wenn er an ist.
+- Gerätemenü: Geräte mit 🗑 vergessen.
+- Fällt ein Ausgang (Server, SD-Karte, Gerät …) über 45 s zurück, meldet die Status-Seite und die Diagnose die Lücke.
+- Server-Befehle werden genau gelesen: nur noch `{"cmd":"start"}` startet eine Aufnahme, nicht jede Nachricht mit „start“ darin.
+- Einstellungen gleichzeitig über WLAN und USB ändern: keine Seite macht die andere mehr rückgängig.
+- Seltene Abstürze an verschiedenen Tagen führen nicht mehr in den Sicherheitsmodus.
+
 ## 2.5.0
 - Kurzaufnahmen im Gerät, ohne SD-Karte: aufnehmen bis Stopp (höchstens 30 s) oder „Letzte 15 s sichern“; anhören, als WAV-Datei laden, löschen. Wird der Platz knapp, ersetzt die neue die älteste – Flash und PSRAM laufen nie voll.
 - Neuer Reiter „Lokalisierung“: zeigt, aus welcher Richtung der Schall kommt (der ESP rechnet es aus).

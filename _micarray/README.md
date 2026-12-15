@@ -1,4 +1,4 @@
-# MicArray – Firmware & Empfänger (v2.5, 4 Mikrofone)
+# MicArray – Firmware & Empfänger (v2.6, 4 Mikrofone)
 
 Firmware für das 4-Mikrofon-Array (Gehäuse v5) mit ESP32-S3-DevKitC-1 (N16R8), 4× INMP441 / MS3625, BMI160,
 3× WS2812 und 2× 18650 (ohne SD-Karte). Dazu ein Empfänger für PC/Server und das **Web-Tool**: Flashen und Einstellen

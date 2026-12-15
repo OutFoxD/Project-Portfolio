@@ -4,8 +4,10 @@
 #include <cassert>
 #include <WiFi.h>
 #include "../MicArray/health.h"
+#include "../MicArray/link_ws.h"
 SharedState G;
-void wsLinkReconfigure(uint8_t) {}
+static uint8_t netBits = 0;
+void wsLinkReconfigure(uint8_t w) { netBits |= w; }
 const char* deviceId() { return "MicArray-3F2A"; }
 float audioLevelDbfs() { return -50; }
 bool audioCalibrationArmed() { return false; }
@@ -46,6 +48,14 @@ int main() {
   apiApplySettings("touch=21", js, sizeof(js)); assert(strstr(js, "\"ok\":false") && S.touch == TOUCH_THRESHOLD);   // 0..20 %
   apiApplySettings("touch=0", js, sizeof(js)); assert(strstr(js, "\"restart\":false") && S.touch == 0);       // aus, ohne Neustart
   apiApplySettings("touch=5", js, sizeof(js)); assert(S.touch == 5);
+  // „Mit WLAN verbinden“ (2.6): ab Werk an, aus = Station aus, Zugangsdaten bleiben, wirkt ohne Neustart, bleibt gespeichert
+  assert(S.wifiOn && wifiStationOn());
+  netBits = 0; apiApplySettings("wifi_on=0", js, sizeof(js));
+  assert(strstr(js, "\"restart\":false") && !S.wifiOn && !wifiStationOn() && wifiConfigured() && (netBits & NET_WIFI));
+  assert(!strcmp(S.wifiSsid, "Buero 5G") && !strcmp(S.wifiPass, "geheim&x"));   // gespeichert: siehe wlan_ausschalten
+  settingsJson(js, sizeof(js)); assert(strstr(js, "\"wifi_on\":false"));
+  netBits = 0; apiApplySettings("wifi_on=1", js, sizeof(js)); assert(S.wifiOn && wifiStationOn() && (netBits & NET_WIFI));
+  netBits = 0; apiApplySettings("wifi_on=1", js, sizeof(js)); assert(!netBits);   // unverändert: nichts neu verbinden
   settingsMarkTouchSeen(); assert(S.touchSeen);                     // gespeichert wird es im Start-Simulator geprüft
   settingsJson(js, sizeof(js)); printf("3 %s\n", js);
   assert(strstr(js, "\"touch\":5") && !strstr(js, "tseen"));

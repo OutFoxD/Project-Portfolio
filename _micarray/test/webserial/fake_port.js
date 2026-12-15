@@ -45,14 +45,16 @@
     const r = tag && P.replies[tag];
     if (tag === 'info') setTimeout(() => push('@info ' + JSON.stringify({ ...P.replies.info, device: d.device, fw: d.fw, elf: d.elf }) + '\n'), 30);
     else if (tag === 'status') setTimeout(() => push('@status ' + JSON.stringify({ ...r, device: d.device, fw: d.fw,
-        ...(P.clips ? { clips: { ready: true, busy: false, rec_s: 0, n: window.__clipList.length, free_kb: 8000 } } : {}) }) + '\n'), 30);
+        ...(P.clips ? { clips: { ready: true, busy: !!P.clipsRec, rec_s: 0, n: window.__clipList.length, free_kb: 8000, ...(P.clipMeta ? { rec: P.clipsRec || 0 } : {}) } } : {}) }) + '\n'), 30);
     else if (r) setTimeout(() => push('@' + tag + ' ' + JSON.stringify(r) + '\n'), 30);
   }
   // ---------- ab 2.5: Pegel 4×/s mit Richtung, Kurzaufnahmen ----------
   // P.lvl: {rms:[4 Werte], dir:{deg,conf}|null} – ohne P.lvl antwortet das Gerät wie ältere Firmware ("unbekannt").
   // window.__dir überschreibt die Richtung zur Laufzeit. P.clips: {name: Base64 der .ima-Datei}.
   window.__lvlN = 0; window.__dir = undefined;
-  window.__clipList = P.clips ? Object.keys(P.clips).map((name, i) => ({ name, bytes: atob(P.clips[name]).length, secs: 1.0, time: 1765800000 + i * 60 })).reverse() : [];
+  // P.clipMeta: {name: {rec, part, secs}} – Firmware ab 2.6 (Aufnahmen in Teilen); P.clipsRec: Aufnahme, die gerade läuft
+  window.__clipList = P.clips ? Object.keys(P.clips).map((name, i) => ({ name, bytes: atob(P.clips[name]).length, secs: 1.0, time: 1765800000 + i * 60,
+    ...(P.clipMeta ? { rec: 0, part: 1, ...(P.clipMeta[name] || {}) } : {}) })).reverse() : [];
   const clipBytes = {};
   const DYN = {
     lvl(arg, d) {
@@ -64,7 +66,8 @@
     },
     clips() {
       if (!P.clips) return { ok: false, error: 'unbekannt' };
-      return { ready: true, busy: false, kind: '', rec_s: 0, max_s: 30, back_s: 15, total_kb: 9216, free_kb: 8000, reserve_kb: 768, current: '', clips: window.__clipList };
+      return { ready: true, busy: !!P.clipsRec, kind: P.clipsRec ? 'rec' : '', rec_s: 0, max_s: 30, back_s: 15, total_kb: 9216, free_kb: 8000, reserve_kb: 768, current: '',
+               ...(P.clipMeta ? { rec: P.clipsRec || 0, part: 0 } : {}), clips: window.__clipList };
     },
     clipget(arg) {
       const [name, off, len] = arg.split(' '); window.__clipgets = (window.__clipgets || 0) + 1;
@@ -79,6 +82,7 @@
     },
   };
   window.__picks = 0;
+  const forgot = p => { window.__granted = window.__granted.filter(x => x !== p); };
   const ev = new EventTarget();
 
   // ---------- Web Serial (Computer) ----------
@@ -96,6 +100,7 @@
         opened(d, t => push && push(t));
       },
       async close() { if (!port.opened) throw Object.assign(new Error('not open'), { name: 'InvalidStateError' }); port.opened = false; port._close && port._close(); port.readable = null; port.writable = null; log('close ' + name); },
+      ...(P.noForget ? {} : { async forget() { log('forget ' + name); if (port.opened) await port.close(); forgot(port); } }),
       async setSignals(s) {
         log('signals ' + JSON.stringify(s));
         signals(d, s.dataTerminalReady ?? d.sig.dtr, s.requestToSend ?? d.sig.rts);
@@ -123,6 +128,7 @@
       },
       async close() { d.opened = false; d.claimed.clear(); queue = []; if (waiter) { const w = waiter; waiter = null; w(new DOMException('closed', 'AbortError')); } log('usb close ' + name); },
       async selectConfiguration() { d.configuration = cdc; },
+      ...(P.noForget ? {} : { async forget() { log('forget ' + name); if (d.opened) await d.close(); forgot(d); } }),
       async claimInterface(n) { if (!d.opened) throw new DOMException('not open', 'InvalidStateError'); if (d.claimed.has(n)) throw new DOMException('claimed', 'InvalidStateError'); d.claimed.add(n); },
       async releaseInterface(n) { d.claimed.delete(n); },
       async controlTransferOut(setup) { if (!d.opened) throw new DOMException('not open', 'InvalidStateError'); if (setup.request === 0x22) { log('usb signals ' + setup.value); signals(dv, !!(setup.value & 1), !!(setup.value & 2)); } return { status: 'ok' }; },

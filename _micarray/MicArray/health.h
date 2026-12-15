@@ -9,7 +9,7 @@
 //  Vor dem Start eines Moduls merkt sich der Wächter in einem Speicher, der einen Neustart übersteht
 //  (RTC), welches Modul gerade startet. Stürzt das Gerät dabei ab (Absturz, Watchdog, Unterspannung),
 //  wird genau dieses Modul beim nächsten Start übersprungen ("gesperrt"). Nach 3 Abstürzen ohne
-//  10 min stabilen Betrieb dazwischen startet das Gerät im Sicherheitsmodus: nur USB/COM,
+//  10 min stabilen Betrieb (oder sauberes Schlafen nach ≥ 2 min) dazwischen startet das Gerät im Sicherheitsmodus: nur USB/COM,
 //  Einstellungen und Diagnose. Eine Neustart-Schleife ist so nicht möglich.
 //  Aufgehoben wird alles durch Strom weg, die RESET-Taste, neue Firmware oder den Befehl "guard_clear".
 // ---------------------------------------------------------------------
@@ -41,6 +41,7 @@ const char* healthStateName(ModState s);
 const char* healthNote(Mod m);
 bool healthSafeMode();
 void healthLoop(uint32_t nowMs);       // stabil: Absturzzähler zurücksetzen; hängende Starts melden
+void healthCleanSleep(uint32_t nowMs);   // vor dem Schlafen: nach ≥ 2 min Laufzeit Absturzzähler zurück
 void healthClear();                    // Sperren, Zähler und Sicherheitsmodus löschen (danach neu starten)
 const char* healthFirmwareId();        // Anfang der ELF-SHA256 der laufenden Firmware (wie im Startprotokoll)
 

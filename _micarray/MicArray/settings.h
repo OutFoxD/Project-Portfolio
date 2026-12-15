@@ -10,6 +10,7 @@ struct Settings {
   char     name[40];            // Anzeigename, z. B. "Raum Donau – vorne"
   char     wifiSsid[33];
   char     wifiPass[65];
+  bool     wifiOn;              // „Mit WLAN verbinden“: aus = Station getrennt, Zugangsdaten bleiben (ab 2.6)
   bool     wsEnable;
   char     wsUrl[128];          // ws://host:port/pfad  oder  wss://…
   char     wsToken[65];         // optional, wird im hello + als Header mitgeschickt
@@ -47,7 +48,8 @@ void        identBegin(bool load);           // beim Start; load: gespeicherten 
 const char* setupCode();                     // erzeugt ihn beim ersten Aufruf – nur mit laufendem Funk aufrufen
 const char* setupCodeShown();                // nur anzeigen: "" solange noch keiner erzeugt wurde
 const char* adminPassword();                 // S.adminPass oder setupCode()
-bool        wifiConfigured();
+bool        wifiConfigured();                // WLAN eingetragen (auch wenn ausgeschaltet)
+bool        wifiStationOn();                 // eingetragen und „Mit WLAN verbinden“ an: die Station soll verbinden
 // Soll Bluetooth laufen? Nur, wenn es in den Einstellungen an ist. BLE braucht fast den ganzen internen Arbeitsspeicher
 // (am Gerät gemessen: mit BLE 0 kB frei, ohne 82 kB) – dann fehlt er für WLAN-Verbindungen, das Handy kommt nicht ins
 // Einrichtungs-WLAN ("Verbindungsfehler"). "Automatisch" (nur ohne eingetragenes WLAN) half dabei nicht: genau ohne

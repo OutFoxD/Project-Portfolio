@@ -676,6 +676,258 @@ def einrichtungs_wlan_status_anzeige():
     a3 = b.replies["status"][0]["ap_info"]
     check(a3["why"] == 2 and 880 <= a3["closes_s"] <= 900, f"von Hand: {a3}", b)
 
+# ---------------- WLAN: Verbindungsdetails im Status (2.6) ----------------
+@scenario
+def wlan_verbindungsinfo():
+    W = ("up", "ssid", "saved", "searching", "rssi", "ip", "host", "channel", "bssid", "gw", "since_s", "tries", "reason",
+         "reason_text", "down_s")
+    def wifi(b, i):
+        w = b.replies["status"][i]["wifi"]
+        check(all(k in w for k in W), f"Felder fehlen: {sorted(set(W) - set(w))}", b)
+        return w
+    # verbunden: alles ausgefüllt, since_s wächst. SSID mit Anführungszeichen und Umlaut – JSON muss gültig bleiben.
+    ssid = 'Fox "Büro"'
+    d = Dev(nvs={"cfg/ssid": ssid, "cfg/idle": "0"})
+    b = d.boot(f"net:{ssid}", reset="deepsleep", wake="tap", run_ms=16000, cmds="8000:@status|14000:@status|14500:@diag")
+    w1, w2 = wifi(b, 0), wifi(b, 1)
+    check(w1["up"] and w1["ssid"] == ssid and w1["ip"] == "10.0.0.23" and w1["gw"] == "10.0.0.1" and w1["channel"] == 6
+          and re.fullmatch(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", w1["bssid"]) and w1["rssi"] == -58, f"verbunden: {w1}", b)
+    check(0 <= w1["since_s"] <= 8 and 3 <= w2["since_s"] - w1["since_s"] <= 9, f"since_s wächst nicht: {w1['since_s']} → {w2['since_s']}", b)
+    check(w1["tries"] == 0 and w1["reason"] == 0 and w1["reason_text"] == "" and w1["down_s"] == -1 and not w1["searching"],
+          f"verbunden, nie getrennt: {w1}", b)
+    check(b.diag()["sys"]["rssi"] == -58, "Diagnose: Signal fehlt: " + str(b.diag()["sys"]), b)
+    save("status_wlan_verbunden", b.replies["status"][1])
+    # falsches Passwort: Grund 15, Fehlversuche zählen, Hinweis in der Diagnose. Dann das richtige: verbunden, Zähler 0.
+    d = Dev(nvs={"cfg/ssid": "Heim", "cfg/wpass": "falsch", "cfg/idle": "0"})
+    b = d.boot("net:Heim,net_badpass:richtig", reset="deepsleep", wake="tap", run_ms=32000,
+               cmds="10000:@status|20000:@status|20500:@diag|21000:@set wifi_pass=richtig|30000:@status")
+    w1, w2, w3 = wifi(b, 0), wifi(b, 1), wifi(b, 2)
+    for w in (w1, w2):
+        check(not w["up"] and w["searching"] and w["reason"] == 15 and w["reason_text"] == "Passwort falsch?"
+              and w["since_s"] == -1 and w["down_s"] == -1 and w["ip"] == "" and w["ssid"] == "" and w["channel"] == 0,
+              f"falsches Passwort: {w}", b)
+    check(w1["tries"] >= 1 and w2["tries"] >= 3 and w2["tries"] > w1["tries"], f"Fehlversuche zählen nicht: {w1['tries']} → {w2['tries']}", b)
+    hints = [h for h in b.diag()["hints"] if h.startswith("WLAN „Heim“: Passwort falsch? – ")]
+    check(hints and re.search(r"– \d+ Versuche$", hints[0]), "Hinweis fehlt: " + str(b.diag()["hints"]), b)
+    check(w3["up"] and w3["tries"] == 0 and w3["reason"] == 0, f"nach dem richtigen Passwort: {w3}", b)
+    save("status_wlan_passwort", b.replies["status"][1])
+    # Netz verschwindet von 10 bis 24 s: Abriss (200), dann „nicht gefunden“ (201), sucht, down_s zählt ab dem Abriss.
+    # Kommt es zurück: verbunden, Fehlversuche wieder 0, der letzte Grund und down_s bleiben (Verlauf).
+    d = Dev(nvs={"cfg/ssid": "Heim", "cfg/idle": "0"})
+    b = d.boot("net:Heim,net_gone:10000+14000", reset="deepsleep", wake="tap", run_ms=36000,
+               cmds="8000:@status|16000:@status|22000:@status|34000:@status")
+    w1, w2, w3, w4 = (wifi(b, i) for i in range(4))
+    check(w1["up"] and w1["down_s"] == -1, f"vor dem Abriss: {w1}", b)
+    check(not w2["up"] and w2["searching"] and w2["reason"] == 201 and w2["reason_text"] == "Netz nicht gefunden"
+          and w2["since_s"] == -1 and 4 <= w2["down_s"] <= 8 and w2["tries"] >= 1 and w2["ip"] == "", f"Netz weg: {w2}", b)
+    check(w3["down_s"] > w2["down_s"] and w3["tries"] > w2["tries"], f"down_s / tries zählen nicht weiter: {w2} → {w3}", b)
+    check(w4["up"] and w4["tries"] == 0 and w4["reason"] == 201 and 0 <= w4["since_s"] <= 12 and 20 <= w4["down_s"] <= 28,
+          f"Netz wieder da: {w4}", b)
+    check(b.has('WLAN "Heim": Verbindung abgerissen'), "Abriss nicht im Protokoll", b)
+    save("status_wlan_weg", b.replies["status"][1])
+    # Unsere eigene Trennung (Handy kommt ins Einrichtungs-WLAN, die Suche bricht ab) ist kein Grund: bleibt 201
+    d = Dev(nvs={"cfg/ssid": "Weg", "cfg/idle": "0"})
+    b = d.boot("phone:31000+60000", run_ms=70000, speed=100, cmds="60000:@status")
+    w = wifi(b, 0)
+    check(b.has("Grund 8") and w["reason"] == 201 and not w["up"], f"eigene Trennung überschreibt den Grund: {w}", b)
+    # klein bleiben: der Status wird alle 2 s über USB und WLAN abgefragt
+    n = len(json.dumps(b.replies["status"][0]["wifi"], ensure_ascii=False).encode())
+    check(n < 420, f"status.wifi ist {n} Byte groß", b)
+
+# ---------------- WLAN: „Mit WLAN verbinden“ aus/an (2.6) ----------------
+@scenario
+def wlan_ausschalten():
+    # zur Laufzeit aus: getrennt, Zugangsdaten bleiben, Funk aus, keine Suche, und nach über 1 min (WIFI_FALLBACK_S)
+    # öffnet sich trotzdem kein Einrichtungs-WLAN („gespeichertes WLAN nicht erreichbar“ gilt nicht). Wieder an: verbindet.
+    d = Dev(nvs={"cfg/ssid": "Heim", "cfg/wpass": "geheim", "cfg/idle": "0"})
+    b = d.boot("net:Heim", reset="deepsleep", wake="tap", run_ms=112000, speed=100,
+               cmds="8000:@status|9000:@set wifi_on=0|90000:@status|90500:@diag|91000:@settings|100000:@set wifi_on=1|110000:@status"
+                    "|111000:@set wifi_on=0")
+    s1, s2, s3 = b.replies["status"]
+    check(s1["wifi"]["on"] and s1["wifi"]["up"], f"vorher: {s1['wifi']}", b)
+    w = s2["wifi"]
+    check(not w["on"] and not w["up"] and not w["searching"] and w["saved"] == "Heim", f"aus: {w}", b)
+    check(not s2["setup"] and s2["ap_info"]["why"] == 0 and s2["ap_info"]["opens_s"] == -1, f"aus: Einrichtungs-WLAN {s2['ap_info']}", b)
+    st = b.replies["settings"][0]
+    check(st["wifi_on"] is False and st["wifi_pass_set"] and st["wifi_ssid"] == "Heim", f"Zugangsdaten weg? {st}", b)
+    dg = b.diag()
+    check(dg["led_blue"] == "schwach" and "Mit WLAN verbinden" in dg["sys"]["wifi"], f"Diagnose: {dg['led_blue']} {dg['sys']['wifi']}", b)
+    check(b.has("WLAN-Funk aus"), "Funk bleibt an, obwohl nichts ihn braucht", b)
+    check(s3["wifi"]["on"] and s3["wifi"]["up"], f"wieder an: {s3['wifi']}", b)
+    # genau 2 Suchen: beim Start und beim Wiedereinschalten – keine, solange aus, und keine doppelte (die Einstellung
+    # ändert sich, bevor der WLAN-Task das Signal bekommt)
+    check(b.out.count("[sim] WLAN-Suche") == 2, f"{b.out.count('[sim] WLAN-Suche')} Suchen statt 2", b)
+    # bleibt über den Neustart aus (zuletzt wieder ausgeschaltet): Funk startet gar nicht, kein Einrichtungs-WLAN
+    b = d.boot("net:Heim", reset="deepsleep", wake="tap", run_ms=90000, speed=100, cmds="80000:@status|80500:@diag")
+    s = b.replies["status"][0]
+    check(not s["wifi"]["on"] and not s["setup"] and not b.has("[sim] WLAN-Suche"), f"nach dem Aufwachen: {s['wifi']} setup={s['setup']}", b)
+    check(b.mod("wifi")["note"] == "„Mit WLAN verbinden“ aus", "Diagnose: " + str(b.mod("wifi")), b)
+    # nach dem Einschalten (Strom): das Einrichtungs-WLAN öffnet wie immer 5 min, die Station bleibt aus
+    b = d.boot("net:Heim", reset="poweron", run_ms=20000, speed=100, cmds="15000:@status")
+    s = b.replies["status"][0]
+    check(s["setup"] and s["ap_info"]["why"] == 3 and not s["wifi"]["on"] and not b.has("[sim] WLAN-Suche"),
+          f"nach dem Einschalten: setup={s['setup']} {s['ap_info']} {s['wifi']}", b)
+
+# ---------------- Jede Aufnahme auch im Gerät (2.6) ----------------
+SEG = 30 * 16000 // 1017 * 1017          # Teil einer Aufnahme: ganze ADPCM-Blöcke (~29,9 s)
+
+def rms_db(x):
+    m = sum(x) / len(x)
+    return 20 * math.log10(math.sqrt(sum((v - m) ** 2 for v in x) / len(x)) / 32768)
+
+@scenario
+def aufnahme_im_geraet_in_teilen():
+    # Aufnahme ~100 s auf 3 MB Flash: Teile à ~30 s, die ältesten (auch Teile derselben Aufnahme) weichen, die Reserve
+    # bleibt. Liste und Status nennen Aufnahme-Nummer und Teil; jeder Teil ist für sich lesbar und hat den Pegel der Quelle.
+    d = Dev(nvs={"cfg/idle": "0"})
+    b = d.boot("ffat_kb:3072,src_deg:60,src_db:-26", reset="deepsleep", wake="tap", run_ms=114000, speed=10,
+               cmds="40000:@status|40500:@clips|41000:@cmd clip_last|100000:@cmd rec_off|101000:@status|108000:@clips"
+                    "|108500:@status|109000:@cmd clip_last|113000:@clips")
+    check(b.kind == "ran", "läuft nicht durch", b)
+    s1, s2, s3 = b.replies["status"]
+    l1, l2, l3 = b.replies["clips"]
+    rec = s1["clips"]["rec"]
+    check(s1["rec"] and s1["clips"]["busy"] and rec >= 1, f"während der Aufnahme: {s1['clips']}", b)
+    check(l1["kind"] == "rec" and l1["rec"] == rec and l1["part"] >= 2 and any(c["rec"] == rec and c["part"] == 1 for c in l1["clips"]),
+          f"Liste während der Aufnahme: {l1}", b)
+    c1 = b.replies["cmd"][0]
+    check(c1["ok"] is False and "schon im Gerät" in c1["error"], f"„Letzte 15 s“ während der Aufnahme: {c1}", b)
+    check(all(l["free_kb"] >= 768 for l in (l1, l2, l3)), "Reserve unterschritten: " + str([l["free_kb"] for l in (l1, l2, l3)]), b)
+    check(not l2["busy"] and l2["rec"] == 0 and s3["clips"]["rec"] == 0, f"nach dem Stopp: {l2} {s3['clips']}", b)
+    parts = sorted((c for c in l2["clips"] if c["rec"] == rec), key=lambda c: c["part"])
+    nums = [c["part"] for c in parts]
+    check(len(parts) >= 2 and 1 not in nums and nums == list(range(nums[0], nums[-1] + 1)) and nums[-1] == 4,
+          f"Teile nach dem Stopp: {nums} (erwartet …, 4 ohne Teil 1)", b)
+    check(b.has("Teil 1 dieser Aufnahme gelöscht"), "Löschen eines Teils der laufenden Aufnahme nicht gemeldet", b)
+    total = 0
+    for c in parts:
+        fmt, n, ch = ima.decode(clip_file(d, c["name"]))
+        total += n
+        if c["part"] != nums[-1]: check(n == SEG, f"{c['name']}: {n} Frames statt {SEG}", b)
+        for k in range(4):
+            r = rms_db(ch[k][4000:20000])
+            check(abs(r - (-26)) < 2.5, f"{c['name']} Mic {k + 1}: {r:.1f} dBFS statt -26", b)
+    check(abs(total / 16000 - (nums[-1] - nums[0]) * SEG / 16000 - parts[-1]["secs"]) < 0.2, "Teile passen nicht aneinander", b)
+    # ohne Aufnahme: „Letzte 15 s“ geht wieder – eigene Datei, keine Aufnahme (rec 0, part 1)
+    c2 = b.replies["cmd"][-1]
+    new = l3["clips"][0]
+    check(c2["ok"] and new["rec"] == 0 and new["part"] == 1 and abs(new["secs"] - 15) < 0.3, f"„Letzte 15 s“ danach: {c2} {new}", b)
+    save("clips_aufnahme_teile", l2)
+
+@scenario
+def aufnahme_im_geraet_schlafen_neustart_absturz():
+    # Schlafen und Neustart schließen den laufenden Teil sauber ab; ein Absturz (Stromausfall) wird beim nächsten Start
+    # repariert und behält Aufnahme-Nummer und Teil.
+    d = Dev(nvs={"cfg/idle": "0"})
+    b = d.boot("", reset="deepsleep", wake="tap", run_ms=20000, speed=10, cmds="12000:SLEEP")
+    check(b.kind == "sleep" and b.has("Aufnahme im Gerät: clip_0001.ima fertig"), "vor dem Schlafen nicht abgeschlossen", b)
+    fmt, n, ch = ima.decode(clip_file(d, "clip_0001.ima"))
+    check(9 <= n / 16000 <= 13, f"{n / 16000:.1f} s statt ~12", b)
+    # langsamer Flash: beim Neustart hängt das Schreiben ~1 s hinterher – ohne Warten wäre der Teil abgeschnitten
+    b = d.boot("ffat_slow:40", reset="deepsleep", wake="tap", run_ms=20000, speed=10, cmds="10000:@cmd restart")
+    check(b.kind == "restart" and b.has("Aufnahme im Gerät: clip_0002.ima fertig"), "vor dem Neustart nicht abgeschlossen", b)
+    b = d.boot("crash_at:12000", reset="deepsleep", wake="tap", run_ms=20000, speed=10)
+    check(b.kind == "crash", "Absturz fehlt", b)
+    b = d.boot("", run_ms=5000, cmds="4000:@clips")
+    check(b.has("clip_0003.ima nach Stromausfall repariert") and not b.has("clip_0002.ima nach Stromausfall"), "Reparatur", b)
+    lst = {c["name"]: c for c in b.replies["clips"][0]["clips"]}
+    check([lst[f"clip_000{i}.ima"]["rec"] for i in (1, 2, 3)] == [1, 2, 3] and all(c["part"] == 1 for c in lst.values()),
+          f"Aufnahme-Nummern nach Neustart / Absturz: {lst}", b)
+    fmt, n, ch = ima.decode(clip_file(d, "clip_0003.ima"))
+    check(n > 4 * 16000, f"reparierter Teil: {n} Frames", b)
+
+@scenario
+def aufnahme_ohne_flash_oder_psram():
+    # Flash oder PSRAM fehlen: die Aufnahme läuft trotzdem (Server, SD, USB), und Schlafen wartet auf nichts
+    for fail in ("ffat_fail", "psram_free_kb:400"):
+        b = Dev(nvs={"cfg/idle": "0"}).boot(fail, reset="deepsleep", wake="tap", run_ms=12000, speed=10, cmds="8000:@status|9000:SLEEP")
+        s = b.replies["status"][0]
+        check(s["rec"] and not s["clips"]["ready"] and s["clips"]["rec"] == 0, f"{fail}: {s['rec']} {s['clips']}", b)
+        check(b.kind == "sleep", f"{fail}: schläft nicht ({b.kind})", b)
+
+@scenario
+def aufnahme_beendet_laufende_kurzaufnahme():
+    # Eine alte Datei aus 2.5 (Kopf ohne "mrec") liegt schon im Flash: wird gelistet (rec 0, part 1), die Nummern laufen weiter.
+    # Startet eine Aufnahme, während eine Kurzaufnahme läuft: die Kurzaufnahme endet, die Aufnahme kommt ganz ins Gerät.
+    d = Dev()
+    os.makedirs(os.path.join(d.ffat, "clips")); open(os.path.join(d.ffat, ".formatted"), "w").close()
+    open(os.path.join(d.ffat, "clips", "clip_0007.ima"), "wb").write(ima.encode([[0] * 16000] * 4))
+    b = d.boot("", run_ms=17000, speed=10, cmds="6000:@cmd clip_start|8000:@cmd rec_on|12000:@cmd rec_off|16000:@clips")
+    lst = {c["name"]: c for c in b.replies["clips"][0]["clips"]}
+    check(set(lst) == {"clip_0007.ima", "clip_0008.ima", "clip_0009.ima"}, f"Dateien: {sorted(lst)}", b)
+    check(lst["clip_0007.ima"]["rec"] == 0 and lst["clip_0007.ima"]["part"] == 1 and abs(lst["clip_0007.ima"]["secs"] - 1) < 0.1,
+          f"Datei aus 2.5: {lst['clip_0007.ima']}", b)
+    k, r = lst["clip_0008.ima"], lst["clip_0009.ima"]
+    check(k["rec"] == 0 and 1.5 <= k["secs"] <= 2.6, f"Kurzaufnahme: {k}", b)
+    check(r["rec"] == 9 and r["part"] == 1 and 3.5 <= r["secs"] <= 4.6, f"Aufnahme: {r}", b)
+
+@scenario
+def server_befehle_nur_aus_dem_feld_cmd():
+    # Früher startete jede Server-Nachricht mit "start" irgendwo darin eine Aufnahme. Jetzt zählt nur "cmd" (sonst "type").
+    d = Dev(nvs={"cfg/ssid": "Heim", "cfg/idle": "0", "cfg/ws_en": "1", "cfg/ws_url": "ws://10.0.0.2:8765/audio"})
+    lure = ['{"type":"log","msg":"start"}', '{"note":"\\"start\\""}', '{"data":{"cmd":"start"}}', '["start"]', 'start', '{"cmd":"starten"}']
+    cmds = "5000:@cmd rec_off|" + "|".join(f"{6000 + 300 * i}:WSRX {m}" for i, m in enumerate(lure))   # Wecken per Tipp nimmt auf
+    cmds += '|9000:@status|10000:WSRX {"cmd":"start","by":"empfaenger.py"}|12000:@status|13000:WSRX {"type":"stop"}|15000:@status' \
+            '|16000:WSRX "start"|18000:@status|19000:WSRX { "x": [1, {"cmd":"no"}], "cmd" : "status" }|20000:WSRX {"cmd":"stop"}|22000:@status'
+    b = d.boot("net:Heim", reset="deepsleep", wake="tap", run_ms=23000, speed=20, cmds=cmds)
+    rec = [s["rec"] for s in b.replies["status"]]
+    check(b.kind == "ran", "Absturz oder Neustart", b)
+    check(rec == [False, True, False, True, False], f"Aufnahme an/aus: {rec} (erwartet aus, an, aus, an, aus)", b)
+    tx = [json.loads(t) for t in re.findall(r"^@wstx (.*)$", b.out, re.M)]
+    check([t["rec"] for t in tx if t.get("type") == "status"] == [True], f"auf \"status\" keine (oder zu viele) Antworten an den Server: {tx}", b)
+
+@scenario
+def einstellungen_web_und_usb_gleichzeitig():
+    # Web speichert gerade (langsamer Flash), USB schickt einen ungültigen Wert: das Zurückrollen von USB darf die
+    # Änderung vom Web nicht mitnehmen (früher teilten sich beide eine Sicherungskopie). Danach geht USB wieder normal.
+    d = Dev(nvs={"cfg/idle": "0"})
+    b = d.boot("nvs_slow", run_ms=14000, speed=20, cmds="3000:HTTP POST /api/settings?name=Web&wifi_on=1 hdr|3100:@set tap=99"
+                                         "|3200:HTTP POST /api/settings?tz=CET-1 hdr|9000:@settings|10000:@set led=40|12000:@settings")
+    check(b.kind == "ran", "Absturz oder Neustart", b)
+    http = b.replies["http"]
+    check(len(http) == 2 and all(json.loads(h["body"])["ok"] for h in http), f"Web-Antworten: {http}", b)
+    s1, s2 = b.replies["set"]
+    check(not s1["ok"] and s1.get("key") == "tap", f"ungültiger Wert über USB nicht abgelehnt: {s1}", b)
+    c = b.replies["settings"][0]
+    check(c["name"] == "Web" and c["tz"] == "CET-1" and c["tap"] != 99, f"Web-Änderung zurückgerollt: {c}", b)
+    check(s2["ok"] and b.replies["settings"][1]["led"] == 40 and b.replies["settings"][1]["name"] == "Web", f"danach: {s2} {b.replies['settings'][1]}", b)
+    b = d.boot("", cmds="1000:@settings")
+    check(b.replies["settings"][0]["name"] == "Web" and b.replies["settings"][0]["tz"] == "CET-1", "nach Neustart nicht gespeichert", b)
+
+@scenario
+def absturzzaehler_nach_sauberem_schlafen_zurueck():
+    # Seltene Abstürze in vielen kurzen Sitzungen: ein sauberes Schlafen nach ≥ 2 min setzt den Zähler zurück –
+    # sonst ergäben drei Abstürze an verschiedenen Tagen den Sicherheitsmodus. Kürzer als 2 min: zählt weiter.
+    d = Dev(nvs={"cfg/idle": "0"})
+    for i in range(2):
+        b = d.boot("i2s_crash_at:1500"); check(b.kind == "crash", f"Absturz {i+1} fehlt", b)
+    b = d.boot("", run_ms=60000, cmds="1500:@diag|50000:@cmd sleep")       # 50 s: zu kurz
+    check(b.kind == "sleep" and b.diag()["guard"]["crashes"] == 2, f"Zähler: {b.diag()['guard']}", b)
+    b = d.boot("", cmds="1500:@diag", wake="tap")
+    check(b.diag()["guard"]["crashes"] == 2, f"kurze Sitzung hat den Zähler zurückgesetzt: {b.diag()['guard']}", b)
+    b = d.boot("", run_ms=135000, cmds="130000:@cmd sleep")                  # > 2 min, dann sauber schlafen
+    check(b.kind == "sleep", "schläft nicht", b)
+    b = d.boot("i2s_crash_at:1500", wake="tap"); check(b.kind == "crash", "Absturz 3 fehlt", b)
+    b = d.boot("", cmds=DIAG)
+    g = b.diag()["guard"]
+    check(not g["safe"] and g["crashes"] == 1, f"nach sauberem Schlafen trotzdem Sicherheitsmodus / Zähler: {g}", b)
+
+@scenario
+def audio_uebersprungen_wird_gemeldet():
+    # Ein Ausgang, der mehr als 45 s hinterherhängt, springt im Puffer nach vorn. Früher still – jetzt gezählt (Status,
+    # Diagnose je Ausgang, Hinweis, Protokoll). Hier: Flash so langsam, dass das Mitschreiben der Aufnahme zurückfällt.
+    d = Dev(nvs={"cfg/idle": "0"})
+    b = d.boot("ffat_slow:200", reset="deepsleep", wake="tap", run_ms=90000, speed=10, cmds="20000:@status|20100:@diag|88000:@status|88500:@diag|89000:DIAG")
+    check(b.kind == "ran", "Absturz oder Neustart", b)
+    s0, s1 = b.replies["status"]
+    d0, d1 = b.replies["diag"]
+    check(s0["skip_s"] == 0 and d0["skips"]["flash"] == 0, f"zu früh übersprungen: {s0['skip_s']} {d0['skips']}", b)
+    check(s1["skip_s"] > 5 and d1["skips"]["flash"] == s1["skip_s"] and d1["skips"]["sd"] == 0 and d1["skips"]["ws"] == 0,
+          f"nicht gezählt: status {s1['skip_s']}, diag {d1['skips']}", b)
+    check(any("Lücken in der Aufnahme" in h and "Gerät" in h for h in d1["hints"]), f"kein Hinweis: {d1['hints']}", b)
+    check(b.has("# Audio: Gerät (Flash) kam nicht hinterher"), "nicht im Protokoll", b)
+    check("Lücken in der Aufnahme" in b.out.split("MicArray Diagnose")[-1], "nicht im DIAG-Text", b)
+
 for f in SCEN:
     if ONLY and not any(o in f.__name__ for o in ONLY.split(",")): continue   # mehrere mit Komma
     try:

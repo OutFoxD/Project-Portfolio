@@ -174,23 +174,23 @@ async def main():
             lambda r: [(sets(r) == ['> main @set bench=1', '> main @set name=Gatz', '> main @set wifi_ssid=Heim&wifi_pass=geheim12', '> main @set idle_min=9'],
                         "gesendet wurde: " + str(sets(r)))], **dict(ua=ANDROID_UA, mobile=True), )
         await scenario(b, "bluetooth_abbrechen", {"ids": ESP, "fw": "2.3", "elf": "d27002980", "granted": True},
-            [("wait", 900), ("click", "nav button[data-t=settings]"), ("wait", 400), ("select", "select[name=ble]", "0"), ("wait", 300),
-             ("js", "window.__bleVal = document.querySelector('select[name=ble]').value")],
-            lambda r: [(not sets(r), "trotz Abbrechen gesendet: " + str(sets(r))), (r["bleVal"] == "1", f"Auswahl nicht zurückgesetzt: {r['bleVal']!r}")])
+            [("wait", 900), ("click", "nav button[data-t=settings]"), ("wait", 400), ("click", "input[name=ble]"), ("wait", 300),
+             ("js", "window.__bleVal = document.querySelector('input[name=ble]').checked")],
+            lambda r: [(not sets(r), "trotz Abbrechen gesendet: " + str(sets(r))), (r["bleVal"] is True, f"Schalter nicht zurückgesetzt: {r['bleVal']!r}")])
         # ---------- Bluetooth ab 2.4.3: aus (0) / an (2), Einschalten nur nach der Speicher-Warnung ----------
-        opts = ("js", "window.__mid = { opts: [...document.querySelector('select[name=ble]').options].map(o => o.value + '=' + o.text).join(' | '), "
-                      "val: document.querySelector('select[name=ble]').value }")
+        opts = ("js", "window.__mid = { on: document.querySelector('input[name=ble]').checked, sw: document.querySelector('input[name=ble]').getAttribute('role'), "
+                      "note: !document.querySelector('#bleOld').classList.contains('hide') }")
         new_fw = {"ids": ESP, "fw": "2.4.3", "elf": "ccccccccc", "granted": True, "replies": {"settings": dict(settings, ble=0)}}
         await scenario(b, "bluetooth_einschalten_warnt", new_fw,
-            [("wait", 900), ("click", "nav button[data-t=settings]"), ("wait", 400), opts, ("select", "select[name=ble]", "2"), ("wait", 300)],
-            lambda r: [(r["mid"]["opts"].startswith("0=aus") and "2=an" in r["mid"]["opts"] and "1=" not in r["mid"]["opts"], "Auswahl falsch: " + r["mid"]["opts"]),
-                       (r["mid"]["val"] == "0", f"ab Werk nicht aus: {r['mid']['val']!r}"),
+            [("wait", 900), ("click", "nav button[data-t=settings]"), ("wait", 400), opts, ("click", "input[name=ble]"), ("wait", 300)],
+            lambda r: [(r["mid"]["sw"] == "switch" and not r["mid"]["note"], f"kein Schalter: {r['mid']}"),
+                       (r["mid"]["on"] is False, f"ab Werk nicht aus: {r['mid']}"),
                        (sets(r) == ['> main @set ble=2'], "gesendet wurde: " + str(sets(r))),
                        ("Arbeitsspeicher" in "".join(r.get("confirms", [])), "keine Warnung vor dem Einschalten: " + str(r.get("confirms")))],
             init="window.__confirms = []; window.confirm = m => (window.__confirms.push(m), true)")
         await scenario(b, "bluetooth_automatisch_alt", dict(new_fw, fw="2.4.2", replies={"settings": dict(settings, ble=1)}),
             [("wait", 900), ("click", "nav button[data-t=settings]"), ("wait", 400), opts],
-            lambda r: [("1=automatisch" in r["mid"]["opts"] and r["mid"]["val"] == "1", "'automatisch' der Firmware 2.4.2 nicht angezeigt: " + str(r["mid"]))])
+            lambda r: [(r["mid"]["on"] is False and r["mid"]["note"], "'automatisch' der Firmware 2.4.2: Schalter aus + Hinweis erwartet: " + str(r["mid"]))])
         # ---------- mehrere Geräte: wechseln, hinzufügen, trennen ----------
         two = {"ids": ESP, "fw": "2.4.1", "elf": "aaaaaaaaa", "granted": True, "second": {"ids": COM, "fw": "2.4.0", "elf": "bbbbbbbbb", "device": "MicArray-BEEF", "granted": True}}
         menu = ("js", "window.__menu = (window.__menu || '') + ' || ' + document.querySelector('#devMenu').innerText")
@@ -271,7 +271,7 @@ async def main():
                  "window.__mid = { ch, rate: v.getUint32(24, true), n, s, gets: window.__clipgets, list: document.querySelector('#clipList').innerText, info: document.querySelector('#clipInfo').innerText }; }")
         for nm, extra in (("kurzaufnahme_laden_abspielen_loeschen", {}), ("handy_kurzaufnahme_laden", {"transport": "usb"})):
             await scenario(b, nm, dict(v25, **extra),
-                [("wait", 1500), ("click", '[data-cdl="clip_0001.ima"]'), ("wait", 2500), ("js", wavjs),
+                [("wait", 1500), ("click", "nav button[data-t=files]"), ("wait", 400), ("click", '[data-cdl="clip_0001.ima"]'), ("wait", 2500), ("js", wavjs),
                  ("click", '[data-cplay="clip_0001.ima"]'), ("wait", 500), mid("{ play: !document.querySelector('#clipPlay').classList.contains('hide'), now: document.querySelector('#clipNow').innerText, gets2: window.__clipgets }"),
                  ("click", '[data-cplay="clip_0002.ima"]'), ("wait", 900), mid("{ now2: document.querySelector('#clipNow').innerText }"),
                  ("click", '[data-cdel="clip_0001.ima"]'), ("wait", 1500), mid("{ list2: document.querySelector('#clipList').innerText }")],
@@ -307,6 +307,97 @@ async def main():
         await scenario(b, "handy_geraete_knopf_details", dict(v25, transport="usb", ids=COM, fw="2.4.4"), [("wait", 1500), devjs, ("click", "#devBtn"), ("wait", 300), menujs],
             lambda r: [("COM" in r["mid"]["btn"] and "2.4.4" in r["mid"]["btn"], "Knopf: " + r["mid"]["btn"]),
                        ("1A86:55D3" in r["mid"]["menu"] and "USB-Gerät" in r["mid"]["menu"] and "COM3" not in r["mid"]["menu"], "Menü: " + r["mid"]["menu"])], **A)
+        # ---------- 2.6: Gerät vergessen (🗑 im Gerätemenü) ----------
+        forget_init = "window.__confirms = []; window.confirm = m => (window.__confirms.push(m), true); localStorage.setItem('micarray.last', '6790:21971:')"
+        for nm, extra in (("geraet_vergessen", {}), ("handy_geraet_vergessen", A)):
+            await scenario(b, nm, dict(two, transport="usb") if extra else two,
+                [("wait", 1500), ("click", "#devBtn"), ("wait", 300), menu, ("click", "#devMenu [data-forget='0']"), ("wait", 600),
+                 mid("{ conn1: document.querySelector('#serialCard').classList.contains('hide'), dev1: document.querySelector('#dev').innerText }"),
+                 ("click", "#devBtn"), ("wait", 300), menu, ("click", "#devMenu [data-forget='0']"), ("wait", 1200), ("click", "#devBtn"), ("wait", 300), menu,
+                 mid("{ last: localStorage.getItem('micarray.last'), store: localStorage.getItem('micarray.devs') }")],
+                lambda r: [("forget main" in r["log"], "erstes Gerät nicht vergessen: " + str(r["log"][-12:])),
+                           (r["mid"]["conn1"] and r["mid"]["dev1"] == "MicArray-BEEF", f"Vergessen eines anderen Geräts trennt das verbundene: {r['mid']}"),
+                           ("forget second" in r["log"] and not r["connected"], "verbundenes Gerät nicht vergessen/getrennt"),
+                           ("MicArray" not in r["menu"].split("||")[3], "Menü zeigt vergessene Geräte: " + r["menu"]),
+                           (r["mid"]["last"] is None and "BEEF" not in (r["mid"]["store"] or ""), f"gemerkter Name bleibt: {r['mid']}"),
+                           (len(r["confirms"]) == 2, f"{len(r['confirms'])} Rückfragen statt 2")],
+                init=forget_init, **extra)
+        await scenario(b, "geraet_vergessen_alter_browser", dict(two, noForget=True), [("wait", 1500), ("click", "#devBtn"), ("wait", 300),
+             mid("{ n: document.querySelectorAll('#devMenu [data-forget]').length, rows: document.querySelectorAll('#devMenu [data-dev]').length }")],
+            lambda r: [(r["mid"]["n"] == 0 and r["mid"]["rows"] >= 2, f"🗑 ohne forget(): {r['mid']}")])
+        # ---------- 2.6: Schalter überall, abhängige Einstellungen nur, solange ihr Schalter an ist ----------
+        v26set = dict(settings, ble=0, ws_enable=False, ws_url="", onboard_led=False, touch=0, idle_min=0, sd=True, cal=True, rec_on_usb=False, wifi_on=True, wifi_ssid="Heim")
+        swjs = mid("{ nosw: [...document.querySelectorAll('#form input[type=checkbox]')].filter(e => !e.classList.contains('swi') || e.getAttribute('role') !== 'switch').map(e => e.name || e.id), "
+                   "sel: document.querySelectorAll('#form select').length, "
+                   "vis: ['ws_url', 'onboard_bright', 'touch', 'idle_min'].filter(n => document.querySelector('[name=' + n + ']').offsetParent) }")
+        await scenario(b, "schalter_ueberall", dict(v25, fw="2.6.0", transport="usb", replies={"settings": v26set}),
+            [("wait", 1200), ("click", "nav button[data-t=settings]"), ("wait", 400), swjs, ("js", "window.__mid0 = window.__mid; window.__mid = {}"),
+             ("click", "input[name=ws_enable]"), ("click", "input[name=onboard_led]"), ("wait", 300), swjs,
+             ("js", "window.__mid = { a: window.__mid0, b: window.__mid }")],
+            lambda r: [(not r["mid"]["a"]["nosw"] and r["mid"]["a"]["sel"] == 0, f"nicht alles Schalter: {r['mid']['a']}"),
+                       (r["mid"]["a"]["vis"] == [], f"bei ausgeschaltetem Schalter sichtbar: {r['mid']['a']['vis']}"),
+                       (r["mid"]["b"]["vis"] == ["ws_url", "onboard_bright"], f"nach dem Einschalten sichtbar: {r['mid']['b']['vis']}"),
+                       (sets(r) == ['> main @set ws_enable=1', '> main @set onboard_led=1'], "gesendet: " + str(sets(r)))], **A)
+        slide = lambda n, v: ("js", f"const r = document.querySelector('input[name={n}]'); r.value = {v}; r.dispatchEvent(new Event('input', {{bubbles:true}})); r.dispatchEvent(new Event('change', {{bubbles:true}}))")
+        await scenario(b, "schalter_mit_regler", dict(v25, fw="2.6.0", replies={"settings": v26set}),
+            [("wait", 1200), ("click", "nav button[data-t=settings]"), ("wait", 400),
+             mid("{ t0: document.querySelector('#touchSw').checked, i0: document.querySelector('#idleSw').checked }"),
+             ("click", "#touchSw"), ("wait", 200), mid("{ tv: !!document.querySelector('input[name=touch]').offsetParent, tval: document.querySelector('input[name=touch]').value }"),
+             slide("touch", 7), ("wait", 200), ("click", "#touchSw"), ("wait", 200), mid("{ th: !document.querySelector('input[name=touch]').offsetParent }"),
+             ("click", "#touchSw"), ("wait", 200), ("click", "#idleSw"), ("wait", 200), mid("{ iv: document.querySelector('#idleV').innerText }")],
+            lambda r: [(r["mid"]["t0"] is False and r["mid"]["i0"] is False, f"0 = aus nicht als Schalter aus: {r['mid']}"),
+                       (r["mid"]["tv"] and r["mid"]["tval"] == "3", f"Regler nach dem Einschalten: {r['mid']}"), (r["mid"]["th"], "Regler bleibt beim Ausschalten sichtbar"),
+                       (sets(r) == ['> main @set touch=3', '> main @set touch=7', '> main @set touch=0', '> main @set touch=7', '> main @set idle_min=5'], "gesendet: " + str(sets(r))),
+                       (r["mid"]["iv"] == "5 min", "Wert: " + r["mid"]["iv"])])
+        # ---------- 2.6: WLAN-Karte zeigt die Verbindung; Schalter „Mit WLAN verbinden“ ----------
+        wst = lambda f: json.load(open(os.path.join(SAMPLES, f)))
+        wjs = mid("{ st: document.querySelector('#wifiState').innerText, row: !document.querySelector('#wifiOnRow').classList.contains('hide'), "
+                  "creds: !document.querySelector('#wifiCreds').classList.contains('hide'), net: document.querySelector('#sNet').innerText }")
+        for nm, f, want in (("wlan_karte_verbunden", "status_wlan_verbunden.json", ["Verbunden", "Fox \"Büro\"", "−58 dBm (gut)", "Kanal 6", "seit ", "10.0.0.23"]),
+                            ("wlan_karte_passwort_falsch", "status_wlan_passwort.json", ["Fehler", "„Heim“: Passwort falsch?", " Versuche"]),
+                            ("wlan_karte_netz_weg", "status_wlan_weg.json", ["Sucht", "„Heim“", "getrennt seit ", "Netz nicht gefunden"])):
+            await scenario(b, nm, dict(v25, fw="2.6.0", transport="usb", replies={"settings": v26set, "status": wst(f)}),
+                [("wait", 1200), ("click", "nav button[data-t=settings]"), ("wait", 400), wjs],
+                lambda r, want=want: [(all(w in r["mid"]["st"] for w in want), "Zeile: " + r["mid"]["st"]), (r["mid"]["row"] and r["mid"]["creds"], f"Schalter/Felder: {r['mid']}")], **A)
+        await scenario(b, "wlan_ausschalten", dict(v25, fw="2.6.0", replies={"settings": v26set, "status": dict(wst("status_wlan_verbunden.json"), wifi=dict(wst("status_wlan_verbunden.json")["wifi"], on=False, up=False))}),
+            [("wait", 1200), ("click", "nav button[data-t=settings]"), ("wait", 400), ("click", "input[name=wifi_on]"), ("wait", 300), wjs],
+            lambda r: [(sets(r) == ['> main @set wifi_on=0'], "gesendet: " + str(sets(r))), (not r["mid"]["creds"], "Netz/Passwort bleiben sichtbar"),
+                       (r["mid"]["st"].startswith("Aus") and "bleiben gespeichert" in r["mid"]["st"], "Zeile: " + r["mid"]["st"]), ("aus" in r["mid"]["net"], "Status-Seite: " + r["mid"]["net"])])
+        await scenario(b, "wlan_karte_firmware_25", dict(v25, replies={"status": dict(status, wifi={"up": True, "ssid": "Heim", "rssi": -71, "ip": "10.0.0.9", "host": "x.local"})}),
+            [("wait", 1200), ("click", "nav button[data-t=settings]"), ("wait", 400), wjs],
+            lambda r: [(r["mid"]["st"].startswith("Verbunden") and "−71 dBm (schwach)" in r["mid"]["st"] and "seit" not in r["mid"]["st"], "Zeile: " + r["mid"]["st"]),
+                       (not r["mid"]["row"] and r["mid"]["creds"], f"2.5 kennt den Schalter nicht: {r['mid']}")])
+        # ---------- 2.6: Aufnahmen im Gerät in Teilen – gruppiert, zusammengesetzt geladen, gemeinsam gelöscht ----------
+        sig2 = [[int(5000 * math.sin(2 * math.pi * (400 + 90 * c) * i / 16000)) for i in range(8000)] for c in range(4)]
+        clip2 = ima.encode(sig2); _, nfr2, ref2 = ima.decode(clip2)
+        chk2 = sum((ref[c] + ref2[c])[i] * ((i % 97) + 1) * (c + 1) for c in range(4) for i in range(nfr + nfr2))
+        v26c = dict(v25, fw="2.6.0", clips={"clip_0003.ima": base64.b64encode(clip).decode(), "clip_0004.ima": base64.b64encode(clip2).decode(),
+                                            "clip_0005.ima": base64.b64encode(clip2).decode()},
+                    clipMeta={"clip_0003.ima": {"rec": 3, "part": 2, "secs": 30.0}, "clip_0004.ima": {"rec": 3, "part": 3, "secs": 30.0}, "clip_0005.ima": {"rec": 0, "part": 1, "secs": 15.0}},
+                    clipsRec=7)
+        recjs = mid("{ dest: document.querySelector('#recDest').innerText, back: document.querySelector('#clipBack').disabled, "
+                    "tab: !document.querySelector('nav button[data-t=files]').classList.contains('hide'), status: !!document.querySelector('#t-status #clipCard') }")
+        for nm, extra in (("aufnahmen_teile_gruppiert", {}), ("handy_aufnahmen_teile", A)):
+            await scenario(b, nm, dict(v26c, transport="usb") if extra else v26c,
+                [("wait", 1500), recjs, ("click", "nav button[data-t=files]"), ("wait", 900),
+                 mid("{ list: document.querySelector('#clipList').innerText, info: document.querySelector('#clipInfo').innerText, old: !document.querySelector('#clipOld').classList.contains('hide'), "
+                     "rows: document.querySelectorAll('#clipList [data-cdl]').length }"),
+                 ("click", '[data-cdl="rec3"]'), ("wait", 3500), ("js", wavjs.replace("window.__mid = {", "window.__mid = { ...window.__mid,")),
+                 ("click", '[data-cdel="rec3"]'), ("wait", 1500), mid("{ list2: document.querySelector('#clipList').innerText }")],
+                lambda r: [(r["mid"]["tab"] and not r["mid"]["status"], "Reiter Aufnahmen fehlt oder Karte noch auf der Status-Seite"),
+                           ("Gerät" in r["mid"]["dest"] and "Speichert in" in r["mid"]["dest"], "Ziele: " + r["mid"]["dest"]),
+                           (r["mid"]["rows"] == 2 and "Aufnahme 3" in r["mid"]["list"] and "2 Teile" in r["mid"]["list"] and "0:60" not in r["mid"]["list"] and "1:00 min" in r["mid"]["list"],
+                            "Liste: " + r["mid"]["list"]),
+                           ("Anfang überschrieben" in r["mid"]["list"] and "Aufnahme 7" in r["mid"]["list"] and "läuft" in r["mid"]["list"], "Kennzeichen: " + r["mid"]["list"]),
+                           ("2 Aufnahmen" in r["mid"]["info"] and "Teilen zu 30 s" in r["mid"]["info"], "Info: " + r["mid"]["info"]), (not r["mid"]["old"], "alter Aufnehmen-Knopf bei 2.6"),
+                           (r["mid"].get("n") == nfr + nfr2 and r["mid"].get("s") == chk2, f"Teile nicht richtig zusammengesetzt: {r['mid'].get('n')} Frames statt {nfr + nfr2}"),
+                           (len([l for l in r["log"] if "@clipdel" in l]) == 2 and "2 Teile" in "".join(r["confirms"]), "Löschen: " + str([l for l in r["log"] if "@clipdel" in l])),
+                           ("Aufnahme 3" not in r["mid"]["list2"] and "clip_0005" in r["mid"]["list2"], "nach dem Löschen: " + r["mid"]["list2"])],
+                init=clipinit, **extra)
+        await scenario(b, "letzte_15s_waehrend_aufnahme_gesperrt", dict(v26c, replies={"status": dict(status, rec=True, cloud=True, skip_s=12.34)}),
+            [("wait", 1500), recjs, mid("{ hint: document.querySelector('#stHint').innerText }")],
+            lambda r: [(r["mid"]["back"], "„Letzte 15 s“ während der Aufnahme nicht gesperrt"), ("Lücken (12,3 s)" in r["mid"]["hint"], "Lücken nicht gemeldet: " + r["mid"]["hint"]),
+                                                (r["mid"]["dest"].replace("\n", " ").startswith("Speichert in: Gerät · Server"), "Ziele: " + r["mid"]["dest"])])
         # ---------- Versionsauswahl und Changelog (firmware/versions.json, gebaut von tools/fw_archive.py) ----------
         sys.path.insert(0, os.path.join(FW, "tools")); import fw_archive
         clog = fw_archive.changelog()

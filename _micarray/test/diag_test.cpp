@@ -80,7 +80,31 @@ int main() {
   base(); ledOn = true; s = run("led");
   assert(has(s, "\"led_test\":{\"active\":true,\"led\":\"LED 2 (REC, Mitte)\",\"color\":\"grün\"}"));
 
+  // WLAN: Trenn-Grund als Text (Codes aus ESP-IDF 5.5), Hinweis erst ab 3 Fehlversuchen und nur ohne Verbindung
+  char rb[40];
+  assert(!strcmp(wifiReasonText(15, rb, sizeof(rb)), "Passwort falsch?") && !strcmp(wifiReasonText(204, rb, sizeof(rb)), "Passwort falsch?"));
+  assert(!strcmp(wifiReasonText(201, rb, sizeof(rb)), "Netz nicht gefunden") && !strcmp(wifiReasonText(202, rb, sizeof(rb)), "Anmeldung abgelehnt"));
+  assert(!strcmp(wifiReasonText(5, rb, sizeof(rb)), "Router lässt keine weiteren Geräte zu"));
+  assert(!strcmp(wifiReasonText(0, rb, sizeof(rb)), "") && !strcmp(wifiReasonText(23, rb, sizeof(rb)), "Getrennt (Code 23)"));
+  strcpy(S.wifiSsid, "Heim");
+  base(); G.wifi.reason = 15; G.wifi.tries = 2; s = run("wlan2");
+  assert(!has(s, "WLAN „Heim“"));
+  base(); G.wifi.tries = 5; s = run("wlan5");
+  assert(has(s, "WLAN „Heim“: Passwort falsch? – 5 Versuche"));
+  base(); G.wifi.up = true; s = run("wlanup");
+  assert(!has(s, "WLAN „Heim“"));
+  G.wifi = WifiLink(); S.wifiSsid[0] = 0;
+
   static char txt[2600]; base(); A.winFails[1] = 2; apiDiagText(txt, sizeof(txt)); printf("%s", txt);
   assert(has(txt, "Mic 4") && has(txt, "Hinweis"));
+  // Server-Befehle (WebSocket): nur "cmd" bzw. "type" auf oberster Ebene, oder die ganze Nachricht als JSON-Text
+  auto wc = [](const char* m) { static char o[16]; return wsCommand(m, strlen(m), o, sizeof(o)) ? std::string(o) : std::string("-"); };
+  assert(wc("{\"cmd\":\"start\"}") == "start" && wc(" { \"type\" : \"stop\" } ") == "stop" && wc("\"sleep\"") == "sleep");
+  assert(wc("{\"type\":\"x\",\"cmd\":\"identify\"}") == "identify");           // cmd vor type
+  assert(wc("{\"type\":\"log\",\"msg\":\"start\"}") == "log");                  // nur type – kein Befehl der Firmware
+  assert(wc("{\"msg\":\"start\"}") == "-" && wc("{\"a\":{\"cmd\":\"start\"}}") == "-" && wc("[\"start\"]") == "-");
+  assert(wc("start") == "-" && wc("{\"cmd\":\"start") == "-" && wc("") == "-" && wc("{\"cmd\":1}") == "-");
+  assert(wc("{\"n\":\"a\\\"cmd\\\":\\\"start\",\"cmd\":\"stop\"}") == "stop");   // Escapes im Text davor
+  assert(wc("{\"cmd\":\"ein-sehr-langer-befehl-ohne-ende\"}") == "-");          // zu lang = kein Befehl, nicht abgeschnitten
   printf("Alle Diagnose-Fälle OK\n");
 }
