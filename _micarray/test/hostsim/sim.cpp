@@ -301,18 +301,34 @@ bool TwoWire::begin(int, int, uint32_t) {
   if (sim_fail("imu_crash")) sim_crash(ESP_RST_PANIC, "I2C");
   begun_ = true; imuReg[0x00] = 0xD1; return true;
 }
+static std::mutex wireMx;                                            // schützt nur den Mock selbst
+void TwoWire::enter() {
+  std::this_thread::yield();                                         // wie die Buszeit: anderen Tasks Gelegenheit geben
+  void* me = sim_task_self();
+  std::lock_guard<std::mutex> l(wireMx);
+  if (owner_ && owner_ != me) sim_crash(ESP_RST_PANIC, "I2C gleichzeitig aus zwei Tasks (Sperre fehlt)");
+  owner_ = me;
+}
+void TwoWire::leaveIfDone() { std::lock_guard<std::mutex> l(wireMx); if (rxPos_ >= rxLen_) owner_ = nullptr; }
+void TwoWire::beginTransmission(uint8_t a) { enter(); addr_ = a; n_ = 0; rxLen_ = rxPos_ = 0; }
 size_t TwoWire::write(uint8_t v) {
+  enter();
   if (n_ == 0) reg_ = v; else if (addr_ == 0x68 && reg_ + n_ - 1 < 128) imuReg[reg_ + n_ - 1] = v;
-  n_++; return 1;
+  if (n_ < 255) n_++;
+  return 1;
 }
-uint8_t TwoWire::endTransmission(bool) {
-  if (!begun_) return 4;
-  bool imu = addr_ == 0x68 && !sim_fail("no_imu");
-  return imu ? 0 : 2;                                                // 2 = NACK an der Adresse
+uint8_t TwoWire::endTransmission(bool stop) {
+  enter();
+  uint8_t r = !begun_ ? 4 : (addr_ == 0x68 && !sim_fail("no_imu")) ? 0 : 2;   // 2 = NACK an der Adresse
+  if (stop || r) leaveIfDone();                                      // ohne Stop folgt requestFrom
+  return r;
 }
+int TwoWire::available() { enter(); int n = rxLen_ - rxPos_; if (!n) leaveIfDone(); return n; }
+int TwoWire::read() { enter(); int v = rxPos_ < rxLen_ ? rx_[rxPos_++] : -1; leaveIfDone(); return v; }
 uint8_t TwoWire::requestFrom(int a, int n) {
+  enter();
   rxLen_ = rxPos_ = 0;
-  if (!begun_ || a != 0x68 || sim_fail("no_imu") || n > 8) return 0;
+  if (!begun_ || a != 0x68 || sim_fail("no_imu") || n < 1 || n > (int)sizeof(rx_)) { leaveIfDone(); return 0; }
   for (int i = 0; i < n; i++) {
     uint8_t r = reg_ + i, v = imuReg[r & 127];
     if (r == 0x00) v = 0xD1;
@@ -321,7 +337,7 @@ uint8_t TwoWire::requestFrom(int a, int n) {
     if (r == 0x1C) v = 0;                                            // keine Interrupts
     rx_[rxLen_++] = v;
   }
-  return rxLen_;
+  return rxLen_;                                                     // Bus bleibt belegt, bis alles gelesen ist
 }
 
 // ---------------- I2S ----------------

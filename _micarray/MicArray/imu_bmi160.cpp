@@ -28,23 +28,46 @@ static bool present = false;   // BMI160 hat sich gemeldet – nur dann arbeiten
 bool imuPresent() { return present; }
 bool imuBusUp() { return busUp; }
 
+// Der Bus wird aus mehreren Tasks benutzt: Hauptschleife (Tipps, Lage), USB/WLAN (Diagnose, Einstellungen).
+// Wire sperrt nur die Übertragung selbst, nicht das Abholen der Bytes danach – ohne eigene Sperre liest ein Task
+// die Antwort des anderen. Jeder Zugriff unten hält deshalb diese Sperre, wartet aber höchstens 100 ms:
+// ein hängender Bus darf keinen zweiten Task mitnehmen (der hängende Task selbst fällt dem Watchdog auf).
+static SemaphoreHandle_t busMx = nullptr;
+struct BusLock {
+  bool ok;
+  BusLock() : ok(busMx && xSemaphoreTake(busMx, pdMS_TO_TICKS(100)) == pdTRUE) {}
+  ~BusLock() { if (ok) xSemaphoreGive(busMx); }
+};
+
 static bool wr(uint8_t reg, uint8_t val) {
+  BusLock l; if (!l.ok) return false;
   Wire.beginTransmission(ADDR);
   Wire.write(reg); Wire.write(val);
   return Wire.endTransmission() == 0;
 }
-static uint8_t rd(uint8_t reg) {
+// n Register ab reg lesen; false, wenn nicht alle kamen
+static bool rdn(uint8_t reg, uint8_t* buf, int n) {
+  BusLock l; if (!l.ok) return false;
   Wire.beginTransmission(ADDR);
   Wire.write(reg);
-  Wire.endTransmission(false);
-  Wire.requestFrom((int)ADDR, 1);
-  return Wire.available() ? Wire.read() : 0xFF;
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((int)ADDR, n) != n) { while (Wire.available()) Wire.read(); return false; }
+  for (int i = 0; i < n; i++) buf[i] = Wire.read();
+  return true;
+}
+static uint8_t rd(uint8_t reg) { uint8_t v; return rdn(reg, &v, 1) ? v : 0xFF; }
+static bool rdAcc(int16_t v[3]) {
+  uint8_t b[6];
+  if (!rdn(R_ACC_X, b, 6)) return false;
+  for (int i = 0; i < 3; i++) v[i] = (int16_t)(b[2 * i] | (b[2 * i + 1] << 8));
+  return true;
 }
 
 void imuClearLatch() { if (present) wr(R_CMD, 0xB1); }   // int_reset
 
 bool imuBegin(bool coldStart, uint8_t* idOut) {
-  busUp = Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
+  if (!busMx) busMx = xSemaphoreCreateMutex();
+  busUp = busMx && Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
   if (busUp) Wire.setTimeOut(20);              // hängender Bus: nicht lange warten
   pinMode(PIN_IMU_INT, INPUT_PULLDOWN);        // Gegentakt-Ausgang; ohne Sensor bleibt der Pin LOW
   uint8_t id = busUp ? rd(R_CHIP_ID) : 0xFF;
@@ -100,10 +123,9 @@ bool imuProbe(uint8_t* chipId, float acc[3], bool* intPin) {
   if (!busUp) return false;
   *chipId = rd(R_CHIP_ID);
   if (*chipId != 0xD1) return false;
-  Wire.beginTransmission(ADDR);
-  Wire.write(R_ACC_X);
-  if (Wire.endTransmission(false) != 0 || Wire.requestFrom((int)ADDR, 6) != 6) return true;
-  for (int i = 0; i < 3; i++) { uint8_t lo = Wire.read(), hi = Wire.read(); acc[i] = (int16_t)(lo | (hi << 8)) / 16384.0f; }
+  int16_t v[3];
+  if (!rdAcc(v)) return true;
+  for (int i = 0; i < 3; i++) acc[i] = v[i] / 16384.0f;
   if (IMU_IN_LID) { acc[1] = -acc[1]; acc[2] = -acc[2]; }   // im Deckel um die x-Achse gedreht
   return true;
 }
@@ -112,6 +134,7 @@ int i2cScan(uint8_t* found, int max) {
   int n = 0;
   if (!busUp) return 0;
   for (uint8_t a = 0x08; a < 0x78 && n < max; a++) {
+    BusLock l; if (!l.ok) break;                // je Adresse sperren: andere warten nie auf den ganzen Suchlauf
     Wire.beginTransmission(a);
     if (Wire.endTransmission() == 0) found[n++] = a;
   }
@@ -120,12 +143,8 @@ int i2cScan(uint8_t* found, int max) {
 
 bool imuUpsideDown() {
   if (!present) return false;
-  Wire.beginTransmission(ADDR);
-  Wire.write(R_ACC_X);
-  if (Wire.endTransmission(false) != 0) return false;
-  if (Wire.requestFrom((int)ADDR, 6) != 6) return false;
   int16_t v[3];
-  for (int i = 0; i < 3; i++) { uint8_t lo = Wire.read(), hi = Wire.read(); v[i] = (int16_t)(lo | (hi << 8)); }
+  if (!rdAcc(v)) return false;
   // ±2 g: 16384 = 1 g. Auf dem Kopf: z < -0,8 g, x/y < 0,3 g. Im Deckel liegt der Sensor umgedreht.
   int32_t z = IMU_IN_LID ? -(int32_t)v[2] : (int32_t)v[2];
   return z < -13000 && abs(v[0]) < 5000 && abs(v[1]) < 5000;

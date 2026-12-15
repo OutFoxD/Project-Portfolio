@@ -253,6 +253,17 @@ def befehle_und_diagnose_text():
     b = Dev().boot("no_imu", cmds="1500:DIAG|1600:HILFE|1700:STATUS|1800:@diag")
     check(b.kind == "ran" and b.has("MicArray Diagnose") and b.has("GUARD_CLEAR"), "Befehle", b)
 
+@scenario
+def i2c_aus_mehreren_tasks():
+    # Hauptschleife (Tipps, Lage) und USB-Task (Diagnose mit Bus-Suchlauf) greifen gleichzeitig auf den Bus zu.
+    # Der Mock stürzt ab, sobald sich zwei Zugriffe überlappen – das passiert nur, wenn die Sperre fehlt.
+    cmds = "|".join(f"{1000 + i * 60}:@diag full" for i in range(60))
+    b = Dev().boot("", run_ms=6000, cmds=cmds)
+    check(b.kind == "ran", "Absturz bei gleichzeitigem I2C-Zugriff", b)
+    d = b.replies["diag"]
+    check(len(d) == 60 and all(x["imu"]["found"] and abs(x["imu"]["acc"][2] - 1) < 0.05 for x in d),
+          "Diagnose las falsche BMI160-Werte", b)
+
 for f in SCEN:
     if ONLY and ONLY not in f.__name__: continue
     try:
