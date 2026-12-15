@@ -295,7 +295,9 @@ def audio_task_haengt_kurz():
     bus = b.diag()["audio"]["bus"]
     check(bus[0]["overruns"] > 0, f"Überlauf nicht gezählt: {bus}", b)
     check(any("verloren" in h for h in b.diag()["hints"]) and b.has("verloren)"), "kein Hinweis auf verlorene Blöcke", b)
-    b = Dev().boot("", cmds="2500:@diag")
+    # langsam vorgespult: 100 ms Reserve wären bei 50-fach nur 2 ms echte Zeit – so lange pausiert ein ausgelasteter
+    # Rechner den Audio-Thread schon mal (auf dem ESP läuft er mit höchster Priorität)
+    b = Dev().boot("", cmds="2500:@diag", speed=2)
     check(all(x["overruns"] == 0 for x in b.diag()["audio"]["bus"]), "Überlauf ohne Grund", b)
 
 @scenario
@@ -344,7 +346,7 @@ def i2c_aus_mehreren_tasks():
     # Hauptschleife (Tipps, Lage) und USB-Task (Diagnose mit Bus-Suchlauf) greifen gleichzeitig auf den Bus zu.
     # Der Mock stürzt ab, sobald sich zwei Zugriffe überlappen – das passiert nur, wenn die Sperre fehlt.
     cmds = "|".join(f"{1000 + i * 60}:@diag full" for i in range(60))
-    b = Dev().boot("", run_ms=6000, cmds=cmds)
+    b = Dev().boot("", run_ms=6000, cmds=cmds, speed=5)     # 100 ms Sperr-Wartezeit = 20 ms echte Zeit
     check(b.kind == "ran", "Absturz bei gleichzeitigem I2C-Zugriff", b)
     d = b.replies["diag"]
     check(len(d) >= 50, f"nur {len(d)} von 60 Antworten", b)
