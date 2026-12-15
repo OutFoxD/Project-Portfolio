@@ -27,9 +27,13 @@ int main() {
   char js[2600];
   apiApplySettings("name=Raum%20%22Donau%22%20vorne&wifi_ssid=Buero+5G&wifi_pass=geheim%26x&ws_url=ws%3A%2F%2F10.0.0.5%3A9000%2Faudio&idle_min=10&tap=12&led=100&ble=0", js, sizeof(js));
   printf("1 %s\n", js);
-  assert(strstr(js, "\"ok\":true") && strstr(js, "\"restart\":true"));
+  assert(strstr(js, "\"ok\":true") && strstr(js, "\"restart\":false"));   // BLE lief nicht -> aus braucht keinen Neustart
   assert(!strcmp(S.name, "Raum \"Donau\" vorne") && !strcmp(S.wifiSsid, "Buero 5G") && !strcmp(S.wifiPass, "geheim&x"));
-  assert(S.idleMin == 10 && S.tap == 12 && S.led == 100 && !S.bleEnable && restarts == 1);
+  assert(S.idleMin == 10 && S.tap == 12 && S.led == 100 && S.bleMode == 0 && restarts == 0);   // BLE lief nicht: kein Neustart
+  apiApplySettings("ble=2", js, sizeof(js)); assert(S.bleMode == 2 && restarts == 1 && strstr(js, "\"restart\":true"));
+  apiApplySettings("ble=true", js, sizeof(js)); assert(S.bleMode == 1 && restarts == 1);   // alte Seite; WLAN eingetragen -> aus
+  assert(!bleWanted(1) && bleWanted(2) && !bleWanted(0));
+  apiApplySettings("ble=7", js, sizeof(js)); assert(strstr(js, "\"ok\":false") && S.bleMode == 1);  // ungültig: abgelehnt
   apiApplySettings("led=30&tap=99", js, sizeof(js));
   printf("2 %s\n", js);
   assert(strstr(js, "\"ok\":false") && strstr(js, "\"key\":\"tap\"") && S.led == 100 && S.tap == 12);   // nichts halb übernommen

@@ -6,7 +6,7 @@
 //  übernommen und lassen sich danach im Web-Interface ändern (gespeichert im Flash).
 // =====================================================================
 
-#define FW_VERSION         "2.4.0"
+#define FW_VERSION         "2.4.1"
 #define DEVICE_NAME        "MicArray"        // Gerätekennung = DEVICE_NAME + 4 Stellen der MAC
 
 // ---------- Voreinstellungen (im Web-Interface änderbar) ----------

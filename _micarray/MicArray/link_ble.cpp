@@ -104,7 +104,7 @@ static void bleTask(void*) {
 }
 
 void bleLinkBegin() {
-  if (!S.bleEnable) return;                       // im Web-Interface abgeschaltet
+  if (!bleWanted()) return;                       // aus oder "automatisch" mit eingetragenem WLAN
   // Schlägt der Start fehl (z. B. zu wenig Speicher), läuft das Gerät ohne Bluetooth weiter
   if (!BLEDevice::init(deviceId())) {
     G.bleState = -1;

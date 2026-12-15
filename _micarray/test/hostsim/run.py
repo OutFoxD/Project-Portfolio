@@ -242,11 +242,33 @@ def einstellungen_wirken_ohne_neustart():
     c = b.replies["settings"][0]
     check(c["name"] == "Gatz" and c["wifi_ssid"] == "Buero" and c["ws_enable"] and c["idle_min"] == 7 and c["bench"], f"nicht übernommen: {c}", b)
     check(b.has('neue Zugangsdaten – verbinde mit "Buero"'), "WLAN-Wechsel nicht übernommen", b)
-    b = d.boot("", run_ms=3000, cmds="1000:@set ble=0")
-    check(b.kind == "restart" and b.replies["set"][0]["restart"], "Bluetooth aus: Neustart erwartet", b)
+    # Bluetooth "automatisch": mit eingetragenem WLAN startet es nicht mehr (Arbeitsspeicher)
     b = d.boot("", cmds="1000:@settings|1100:@diag")
     check(b.kind == "ran" and b.replies["settings"][0]["name"] == "Gatz", "Einstellungen nach Neustart weg", b)
-    check(b.mod("ble")["state"] == "aus", "Bluetooth nach dem Abschalten nicht aus", b)
+    check(b.mod("ble")["state"] == "aus" and "automatisch" in b.mod("ble")["note"], "BLE trotz WLAN gestartet: " + str(b.mod("ble")), b)
+    b = d.boot("", run_ms=3000, cmds="1000:@set ble=2")
+    check(b.kind == "restart" and b.replies["set"][0]["restart"], "Bluetooth immer: Neustart erwartet", b)
+    b = d.boot("", cmds="1100:@diag")
+    check(b.mod("ble")["state"] == "ok", "Bluetooth immer: läuft nicht", b)
+    b = d.boot("", run_ms=3000, cmds="1000:@set ble=0")
+    check(b.kind == "restart" and b.replies["set"][0]["restart"], "Bluetooth aus: Neustart erwartet", b)
+    b = d.boot("", cmds="1100:@diag")
+    check(b.mod("ble")["state"] == "aus" and "Einstellungen" in b.mod("ble")["note"], "Bluetooth nach dem Abschalten nicht aus", b)
+
+@scenario
+def bluetooth_automatisch():
+    # Ohne WLAN läuft Bluetooth (Audio ans Handy). Wird ein WLAN eingetragen, kein Neustart mitten in der Einrichtung –
+    # beim nächsten Start bleibt Bluetooth aus. Alte Einstellung "an" (bis 2.4.0) wird zu "automatisch".
+    d = Dev()
+    b = d.boot("", run_ms=3000, cmds="500:@diag|1000:@set wifi_ssid=Heim&wifi_pass=x|2000:@settings")
+    check(b.kind == "ran" and b.replies["diag"][0]["modules"][4]["state"] == "ok", "ohne WLAN: Bluetooth läuft nicht", b)
+    check(not b.replies["set"][0]["restart"] and b.replies["settings"][0]["ble"] == 1, "WLAN eintragen darf nicht neu starten", b)
+    b = d.boot("", reset="sw", cmds="1000:@diag")
+    check(b.mod("ble")["state"] == "aus", "nach Neustart mit WLAN: Bluetooth läuft noch", b)
+    b = Dev(nvs={"cfg/ble": "1", "cfg/ssid": "Heim"}).boot("", cmds="1000:@settings|1100:@diag")
+    check(b.replies["settings"][0]["ble"] == 1 and b.mod("ble")["state"] == "aus", "alte Einstellung nicht übernommen", b)
+    b = Dev(nvs={"cfg/ble": "0"}).boot("", cmds="1000:@settings")
+    check(b.replies["settings"][0]["ble"] == 0, "alte Einstellung 'aus' verloren", b)
 
 @scenario
 def befehle_und_diagnose_text():

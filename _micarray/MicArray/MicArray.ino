@@ -422,13 +422,14 @@ void setup() {
   usbLinkBegin();                                // Befehle über USB und COM: immer, auch im Sicherheitsmodus
   feedLoopWDT();
 
-  if (BLE_ENABLE && S.bleEnable) {               // Bluetooth vor dem WLAN starten (nicht gleichzeitig)
+  if (bleWanted()) {                             // Bluetooth vor dem WLAN starten (nicht gleichzeitig)
     if (healthMayStart(M_BLE)) {
       healthEnter(M_BLE);
       bleLinkBegin();
       healthLeave(M_BLE, G.bleState == 1 ? ModState::Ok : ModState::Failed, G.bleState == 1 ? "" : "Start fehlgeschlagen");
     }
-  } else healthSet(M_BLE, ModState::Off, "in den Einstellungen aus");
+  } else healthSet(M_BLE, ModState::Off, S.bleMode == 0 || !BLE_ENABLE ? "in den Einstellungen aus" :
+                   "automatisch aus: WLAN eingetragen (spart Arbeitsspeicher)");
   feedLoopWDT();
   if (healthMayStart(M_WIFI)) {                 // der Funk startet im WLAN-Task (auch dort überwacht)
     healthSet(M_WIFI, ModState::Off, "startet im Hintergrund");

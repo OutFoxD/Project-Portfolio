@@ -70,13 +70,13 @@ Im Audio sind die Kanäle trotzdem Mic 1, 2, 3, 4 in dieser Reihenfolge.
 - **WLAN → WebSocket** (Hauptweg, es ist keine SD-Karte verbaut): Binärpakete an die eingestellte Server-Adresse, solange aufgenommen wird. **Reißt das WLAN ab**, puffert das Gerät bis zu **45 s** im PSRAM und schickt die Lücke nach dem Wiederverbinden nach; der Empfänger schreibt in dieselbe Datei weiter. Länger als 45 s ohne WLAN heißt: dieser Teil fehlt (als Stille in der Datei).
 - **microSD** (optional, `SD_ENABLE 1` in `config.h`, Modul an GPIO39–42): zusätzlich `/rec/…wav` auf der Karte (~460 MB pro Stunde) als lokale Sicherung, Herunterladen im Web-Interface. Sinnvoll, wenn das WLAN im Besprechungsraum unzuverlässig ist – ein 3,3-V-microSD-Modul kostet 1–2 €.
 - **USB**: Live-Audio, sobald der PC `STREAM ON` schickt.
-- **Bluetooth LE**: komprimiert (IMA-ADPCM, ~34 kB/s), solange aufgenommen wird und ein Empfänger abonniert ist. Mit 4 Kanälen braucht der Empfänger eine große MTU (Rechner mit `empfaenger.py ble` passt, ältere Handys evtl. nicht).
+- **Bluetooth LE**: komprimiert (IMA-ADPCM, ~34 kB/s), solange aufgenommen wird und ein Empfänger abonniert ist. Ab 2.4.1 startet Bluetooth **automatisch nur, wenn kein WLAN eingetragen ist**: BLE und WLAN zusammen brauchen fast den ganzen internen Arbeitsspeicher, dann brechen Verbindungen ab (z. B. die Seite im Einrichtungs-WLAN). Unter *Einstellungen* lässt es sich auf *immer* oder *aus* stellen. Mit 4 Kanälen braucht der Empfänger eine große MTU (Rechner mit `empfaenger.py ble` passt, ältere Handys evtl. nicht).
 
 Der Puffer im PSRAM (45 s, `AUDIO_LOG_SECONDS`) überbrückt WLAN- und BLE-Aussetzer.
 
 ## Einstellungen: Web-Interface
 
-Alles, was man im Betrieb ändern will, steht im Web-Interface und wird im Flash gespeichert: Name, WLAN, Server-Adresse (`ws://…` oder `wss://…`) mit optionalem Token, SD/Bluetooth/Kalibrierung an/aus, Abschaltzeit, Doppeltipp-Empfindlichkeit, LED-Helligkeit, Board-LED, Admin-Passwort, Zeitzone.
+Alles, was man im Betrieb ändern will, steht im Web-Interface und wird im Flash gespeichert: Name, WLAN, Server-Adresse (`ws://…` oder `wss://…`) mit optionalem Token, SD/Kalibrierung an/aus, Bluetooth (automatisch/immer/aus), Touchfläche, Abschaltzeit, Doppeltipp-Empfindlichkeit, LED-Helligkeit, Board-LED, Admin-Passwort, Zeitzone.
 Dazu: Status (Akku, Pegel, Verbindungen, Kalibrierung), Aufnahme starten/stoppen, neu kalibrieren, Aufnahmen herunterladen/löschen, Firmware-Update, Einrichtungs-Etikett mit QR-Code.
 
 **Vier Wege zur Seite:**

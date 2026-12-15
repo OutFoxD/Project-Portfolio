@@ -51,7 +51,7 @@ size_t apiStatus(char* out, size_t len) {
     G.calTilt, G.noiseDbfs,
     tf(G.cloud), tf(S.wsEnable), url,
     tf(G.wifiUp), ssid, rssi, ip, hostName(),
-    tf(G.apUp), deviceId(), tf(BLE_ENABLE && S.bleEnable), tf(G.bleLinked), tf(G.usbStream),
+    tf(G.apUp), deviceId(), tf(G.bleState == 1), tf(G.bleLinked), tf(G.usbStream),
     tf(G.sdOk), tf(S.sdEnable), tf(SD_ENABLE), (unsigned long)storageFreeMb(), (unsigned long)storageTotalMb());
 }
 

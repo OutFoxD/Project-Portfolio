@@ -67,6 +67,7 @@ async def scenario(b, name, fake, steps, expect, ua=None, mobile=False, real=Fal
         elif s[0] == "js": await pg.evaluate(s[1])
         elif s[0] == "fill": await pg.fill(s[1], s[2])
         elif s[0] == "press": await pg.press(s[1], s[2])
+        elif s[0] == "select": await pg.select_option(s[1], s[2])
     shot = os.path.join(tempfile.gettempdir(), f"webserial_{name}.png")
     await pg.screenshot(path=shot, full_page=True)
     res = await pg.evaluate("""() => ({ check: document.querySelector('#fwCheck').innerText, checkCls: document.querySelector('#fwCheck').className,
@@ -77,7 +78,9 @@ async def scenario(b, name, fake, steps, expect, ua=None, mobile=False, real=Fal
         serHint: document.querySelector('#serHint').innerText, serLog: document.querySelector('#serLog').innerText, serDisabled: document.querySelector('#serBtn').disabled,
         con: document.querySelector('#con').innerText, cardInSystem: !!window.__cardInSystem, cardTop: !!window.__cardTop,
         wideX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        guardBtn: !document.querySelector('#guardBtn').classList.contains('hide') })""")
+        guardBtn: !document.querySelector('#guardBtn').classList.contains('hide'),
+        banner: document.querySelector('#connBanner').classList.contains('hide') ? '' : document.querySelector('#connBanner').innerText,
+        mid: window.__mid || {}, bleVal: window.__bleVal })""")
     await ctx.close()
     problems = [f"Seitenfehler: {e}" for e in errs] + [m for ok, m in expect(res) if not ok]
     if mobile and res["wideX"] > 0: problems.append(f"Seite breiter als das Handy ({res['wideX']} px seitlich)")
@@ -168,9 +171,29 @@ async def main():
             lambda r: [(sets(r) == ['> main @set bench=1', '> main @set name=Gatz', '> main @set wifi_ssid=Heim&wifi_pass=geheim12', '> main @set idle_min=9'],
                         "gesendet wurde: " + str(sets(r)))], **dict(ua=ANDROID_UA, mobile=True), )
         await scenario(b, "bluetooth_abbrechen", {"ids": ESP, "fw": "2.3", "elf": "d27002980", "granted": True},
-            [("wait", 900), ("click", "nav button[data-t=settings]"), ("wait", 400), ("click", "input[name=ble]"), ("wait", 300),
-             ("js", "window.__bleChecked = document.querySelector('input[name=ble]').checked")],
-            lambda r: [(not sets(r), "trotz Abbrechen gesendet: " + str(sets(r)))])
+            [("wait", 900), ("click", "nav button[data-t=settings]"), ("wait", 400), ("select", "select[name=ble]", "0"), ("wait", 300),
+             ("js", "window.__bleVal = document.querySelector('select[name=ble]').value")],
+            lambda r: [(not sets(r), "trotz Abbrechen gesendet: " + str(sets(r))), (r["bleVal"] == "1", f"Auswahl nicht zurückgesetzt: {r['bleVal']!r}")])
+        # ---------- Firmware antwortet nicht gleich: weiter fragen, Konsole erreichbar, Neustart ----------
+        mid = ("js", "window.__mid = { banner: document.querySelector('#connBanner').innerText, diagDis: document.querySelector('nav button[data-t=diag]').classList.contains('dis'), "
+                     "setDis: document.querySelector('nav button[data-t=settings]').classList.contains('dis'), navOff: document.querySelector('#tabs').classList.contains('off') }")
+        await scenario(b, "firmware_startet_spaet", {"ids": COM, "fw": "2.4.1", "elf": "aaaaaaaaa", "lateMs": 4500},
+            [("click", "#serBtn"), ("wait", 3200), mid, ("click", "nav button[data-t=diag]"), ("wait", 4000)],
+            lambda r: [(not r["mid"]["navOff"] and not r["mid"]["diagDis"] and r["mid"]["setDis"], f"ohne Antwort: Diagnose nicht erreichbar {r['mid']}"),
+                       ("startet" in r["mid"]["banner"], "Hinweis zeigt nicht, was ankommt: " + r["mid"]["banner"]),
+                       ("2.4.1" in r["fwRows"], "nach dem Start nicht verbunden: " + r["fwRows"]), (not r["banner"], "Warnung bleibt stehen: " + r["banner"]),
+                       (not [l for l in r["log"] if l.startswith("signals")], "Steuerleitungen an der COM-Buchse bewegt: " + str([l for l in r["log"] if l.startswith("signals")]))])
+        await scenario(b, "flash_modus_erkennen_neu_starten", {"ids": COM, "fw": "2.4.1", "elf": "aaaaaaaaa", "mode": "rom"},
+            [("click", "#serBtn"), ("wait", 3500), mid, ("click", "#connBanner [data-reset]"), ("wait", 4500)],
+            lambda r: [("Flash-Modus" in r["mid"]["banner"], "Flash-Modus nicht erkannt: " + r["mid"]["banner"]),
+                       ("RESET normal" in r["log"], "Neustart-Knopf startet nicht normal neu"), ("2.4.1" in r["fwRows"], "nach dem Neustart nicht verbunden: " + r["fwRows"])])
+        await scenario(b, "handy_flash_modus_neu_starten", {"transport": "usb", "ids": ESP, "fw": "2.4.1", "elf": "aaaaaaaaa", "mode": "rom"},
+            [("click", "#serBtn"), ("wait", 3500), ("click", "#connBanner [data-reset]"), ("wait", 4500)],
+            lambda r: [("RESET normal" in r["log"], "Neustart über WebUSB geht nicht"), ("2.4.1" in r["fwRows"], "nach dem Neustart nicht verbunden")], **A)
+        await scenario(b, "nach_installieren_spaet_antworten", {"ids": COM, "fw": "2.4.0", "elf": "bbbbbbbbb", "newFw": "2.4.1", "newElf": "d27002980", "lateAfterFlash": 6000},
+            [("click", "#serBtn"), ("wait", 900), ("click", "#instBtn"), ("wait", 11000)],
+            lambda r: [("✓" in r["check"], "nach spätem Start nicht geprüft: " + r["check"]), (r["picks"] == 1, f"Port-Auswahl {r['picks']}x"),
+                       (r["log"].count("open main") <= 3, f"Port {r['log'].count('open main')}x geöffnet – zu und wieder auf statt weiter fragen")])
         await scenario(b, "iphone_ohne_usb", {}, [], lambda r: [("iPhone" in r["serHint"], "kein Hinweis fürs iPhone"), (r["serDisabled"], "Knopf nicht gesperrt")],
             ua=IPHONE_UA, mobile=True, init="delete Navigator.prototype.serial; delete Navigator.prototype.usb;")
         # ---------- gegen das echte ESP Web Tools: bekommt der Installer unser Gerät? ----------

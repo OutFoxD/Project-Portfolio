@@ -13,7 +13,7 @@ struct Settings {
   bool     wsEnable;
   char     wsUrl[128];          // ws://host:port/pfad  oder  wss://…
   char     wsToken[65];         // optional, wird im hello + als Header mitgeschickt
-  bool     bleEnable;
+  uint8_t  bleMode;             // Bluetooth: 0 aus, 1 automatisch (nur ohne eingetragenes WLAN), 2 immer
   bool     sdEnable;
   bool     calEnable;
   bool     recOnUsb;
@@ -42,6 +42,10 @@ size_t      settingsJson(char* out, size_t len);   // ohne Passwörter
 const char* setupCode();                     // 8 Ziffern, aus der MAC abgeleitet (WLAN- und Admin-Passwort ab Werk)
 const char* adminPassword();                 // S.adminPass oder setupCode()
 bool        wifiConfigured();
+// Soll Bluetooth laufen? BLE und WLAN zusammen brauchen fast den ganzen internen Arbeitsspeicher – dann fehlt er
+// für die Verbindungen (Seite im Einrichtungs-WLAN bricht ab). Deshalb "automatisch": nur, wenn kein WLAN eingetragen ist.
+bool        bleWanted(uint8_t mode);
+inline bool bleWanted() { return bleWanted(S.bleMode); }
 size_t      jstr(char* out, size_t len, const char* s);   // "…" mit JSON-Escapes
 // ws://host:port/pfad zerlegen
 bool        parseWsUrl(const char* url, char* host, size_t hostLen, uint16_t* port, char* path, size_t pathLen, bool* ssl);

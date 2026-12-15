@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "shared.h"
 #include "config.h"
 #include <Preferences.h>
 
@@ -16,7 +17,7 @@ void settingsDefaults() {
   copyStr(S.wifiPass, sizeof(S.wifiPass), WIFI_PASS);
   S.wsEnable = true;
   copyStr(S.wsUrl, sizeof(S.wsUrl), WS_URL);
-  S.bleEnable = BLE_ENABLE;
+  S.bleMode = BLE_ENABLE ? 1 : 0;
   S.sdEnable = true;
   S.calEnable = CAL_ENABLE;
   S.recOnUsb = START_REC_ON_USB;
@@ -44,7 +45,9 @@ void settingsLoad() {
   S.wsEnable = p.getBool("ws_en", S.wsEnable);
   getS(p, "ws_url", S.wsUrl, sizeof(S.wsUrl));
   getS(p, "ws_tok", S.wsToken, sizeof(S.wsToken));
-  S.bleEnable = p.getBool("ble", S.bleEnable);
+  if (p.isKey("blemode")) S.bleMode = p.getUChar("blemode", S.bleMode);
+  else if (p.isKey("ble")) S.bleMode = p.getBool("ble", true) ? 1 : 0;    // bis 2.4.0: an/aus -> an wird "automatisch"
+  if (S.bleMode > 2) S.bleMode = 1;
   S.sdEnable = p.getBool("sd", S.sdEnable);
   S.calEnable = p.getBool("cal", S.calEnable);
   S.recOnUsb = p.getBool("recusb", S.recOnUsb);
@@ -70,7 +73,7 @@ void settingsSave() {
   p.putBool("ws_en", S.wsEnable);
   p.putString("ws_url", S.wsUrl);
   p.putString("ws_tok", S.wsToken);
-  p.putBool("ble", S.bleEnable);
+  p.putUChar("blemode", S.bleMode);
   p.putBool("sd", S.sdEnable);
   p.putBool("cal", S.calEnable);
   p.putBool("recusb", S.recOnUsb);
@@ -126,7 +129,16 @@ bool settingsSet(const char* k, const char* v, bool* restart) {
                                       if (*v && !parseWsUrl(v, h, sizeof(h), &po, pa, sizeof(pa), &ssl)) return false;
                                       copyStr(S.wsUrl, sizeof(S.wsUrl), v); }
   else if (!strcmp(k, "ws_token"))  { copyStr(S.wsToken, sizeof(S.wsToken), v); }
-  else if (!strcmp(k, "ble"))       { bool b = toBool(v); rs = b != S.bleEnable; S.bleEnable = b; }   // nur das braucht einen Neustart
+  else if (!strcmp(k, "ble")) {                // 0 aus, 1 automatisch, 2 immer (alte Seiten schicken 1/0 bzw. true/false)
+    long m;
+    if (!strcasecmp(v, "immer")) m = 2;
+    else if (!strcasecmp(v, "auto") || !strcasecmp(v, "automatisch")) m = 1;
+    else if (!strcasecmp(v, "true") || !strcasecmp(v, "on") || !strcasecmp(v, "ja")) m = 1;
+    else if (!strcasecmp(v, "false") || !strcasecmp(v, "off") || !strcasecmp(v, "nein") || !strcasecmp(v, "aus")) m = 0;
+    else if (!toInt(v, 0, 2, &m)) return false;
+    S.bleMode = (uint8_t)m;
+    rs = bleWanted(S.bleMode) != (G.bleState == 1);   // nur das braucht einen Neustart – und nur, wenn sich etwas ändert
+  }
   else if (!strcmp(k, "sd"))        { S.sdEnable = toBool(v); }
   else if (!strcmp(k, "cal"))       { S.calEnable = toBool(v); }
   else if (!strcmp(k, "rec_on_usb")){ S.recOnUsb = toBool(v); }
@@ -168,10 +180,10 @@ size_t settingsJson(char* out, size_t len) {
   jstr(d, sizeof(d), S.wsToken); jstr(e, sizeof(e), S.tz);
   return snprintf(out, len,
     "{\"name\":%s,\"wifi_ssid\":%s,\"wifi_pass_set\":%s,\"ws_enable\":%s,\"ws_url\":%s,\"ws_token\":%s,"
-    "\"ble\":%s,\"sd\":%s,\"cal\":%s,\"rec_on_usb\":%s,\"idle_min\":%u,\"tap\":%u,\"led\":%u,"
+    "\"ble\":%u,\"sd\":%s,\"cal\":%s,\"rec_on_usb\":%s,\"idle_min\":%u,\"tap\":%u,\"led\":%u,"
     "\"onboard_led\":%s,\"onboard_bright\":%u,\"tz\":%s,\"admin_pass_set\":%s,\"bench\":%s,\"touch\":%u}",
     a, b, S.wifiPass[0] ? "true" : "false", S.wsEnable ? "true" : "false", c, d,
-    S.bleEnable ? "true" : "false", S.sdEnable ? "true" : "false", S.calEnable ? "true" : "false",
+    (unsigned)S.bleMode, S.sdEnable ? "true" : "false", S.calEnable ? "true" : "false",
     S.recOnUsb ? "true" : "false", (unsigned)S.idleMin, (unsigned)S.tap, (unsigned)S.led,
     S.onboardLed ? "true" : "false", (unsigned)S.onboardBright, e, S.adminPass[0] ? "true" : "false",
     S.bench ? "true" : "false", (unsigned)S.touch);
@@ -214,3 +226,5 @@ bool parseWsUrl(const char* url, char* host, size_t hostLen, uint16_t* port, cha
   strcpy(path, pth);
   return true;
 }
+bool bleWanted(uint8_t mode) { return BLE_ENABLE && (mode == 2 || (mode == 1 && !wifiConfigured())); }
+

@@ -6,12 +6,33 @@
   const enc = new TextEncoder(), dec = new TextDecoder();
   window.__log = [];
   const log = m => window.__log.push(m);
-  const dev = { fw: P.fw, elf: P.elf, mode: P.mode || 'ok', rom: false };
+  // mode: 'ok', 'silent' (hängt), 'rom' (steht im Flash-Modus: "waiting for download", antwortet nie).
+  // P.lateMs: die Firmware startet beim ersten Öffnen gerade erst und antwortet so lange nicht (Startmeldungen kommen).
+  // P.lateAfterFlash: dasselbe nach dem Installieren. Steuerleitungen: RTS an + DTR aus = RESET gedrückt.
+  const dev = { fw: P.fw, elf: P.elf, mode: P.mode || 'ok', rom: false, bootAt: 0, booted: false, sig: { dtr: false, rts: false }, held: false };
+  let pushNow = null;                                  // an den gerade offenen Port senden
+  const bootLines = () => pushNow && pushNow('ESP-ROM:esp32s3-20210327\nrst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)\n# MicArray ' + dev.fw + ' (' + dev.elf + ') startet …\n');
+  const romLines = () => pushNow && pushNow('ESP-ROM:esp32s3-20210327\nrst:0x1 (POWERON),boot:0x0 (DOWNLOAD(USB/UART0))\nwaiting for download\n');
+  function signals(dtr, rts) {                         // Auto-Reset-Schaltung bzw. USB-Buchse des ESP
+    dev.sig = { dtr, rts };
+    if (rts && !dtr) { dev.held = true; return; }
+    if (dev.held) {
+      dev.held = false;
+      if (dtr) { dev.mode = 'rom'; log('RESET Flash-Modus'); romLines(); }
+      else { if (dev.mode === 'rom') dev.mode = 'ok'; dev.bootAt = Date.now() + (P.resetBootMs || 600); log('RESET normal'); bootLines(); }
+    }
+  }
+  function opened(push) {
+    pushNow = push;
+    if (dev.mode === 'rom') setTimeout(romLines, 50);
+    else if (P.lateMs && !dev.booted) { dev.booted = true; dev.bootAt = Date.now() + P.lateMs; setTimeout(bootLines, 50); }
+  }
   const ROM = { usbVendorId: 0x303A, usbProductId: 0x1001 };
   // was die Firmware auf eine Zeile antwortet; push(text) schickt zurück
   function firmware(name, line, push) {
     log('> ' + name + ' ' + line);
-    if (dev.rom || dev.mode === 'silent') return;
+    if (dev.rom || dev.mode === 'silent' || dev.mode === 'rom') return;
+    if (Date.now() < dev.bootAt) return;               // startet noch
     if (line === 'BOOTLOADER') { window.__toRom(); return; }
     const tag = line.startsWith('@') ? line.slice(1).split(' ')[0] : null;
     const r = tag && P.replies[tag];
@@ -33,9 +54,13 @@
         port.opened = true; log('open ' + name);
         port.readable = new ReadableStream({ start(c) { push = t => { try { c.enqueue(enc.encode(t)); } catch (e) { } }; port._close = () => { try { c.close(); } catch (e) { } }; } });
         port.writable = new WritableStream({ write(chunk) { for (const l of dec.decode(chunk).split('\n')) if (l) firmware(name, l, t => push && push(t)); } });
+        opened(t => push && push(t));
       },
       async close() { if (!port.opened) throw Object.assign(new Error('not open'), { name: 'InvalidStateError' }); port.opened = false; port._close && port._close(); port.readable = null; port.writable = null; log('close ' + name); },
-      async setSignals(s) { log('signals ' + JSON.stringify(s)); },
+      async setSignals(s) {
+        log('signals ' + JSON.stringify(s));
+        signals(s.dataTerminalReady ?? dev.sig.dtr, s.requestToSend ?? dev.sig.rts);
+      },
     };
     return port;
   }
@@ -55,13 +80,13 @@
         if (P.hangOpen) { log('usb open hängt'); return new Promise(() => { }); }       // z. B. Android wartet auf Freigabe
         if (d._opening) throw new DOMException('An operation that changes the device state is in progress.', 'InvalidStateError');
         d._opening = true; await new Promise(r => setTimeout(r, 80)); d._opening = false;  // dauert etwas
-        d.opened = true; log('usb open ' + name);
+        d.opened = true; log('usb open ' + name); opened(pushData);
       },
       async close() { d.opened = false; d.claimed.clear(); queue = []; if (waiter) { const w = waiter; waiter = null; w(new DOMException('closed', 'AbortError')); } log('usb close ' + name); },
       async selectConfiguration() { d.configuration = cdc; },
       async claimInterface(n) { if (!d.opened) throw new DOMException('not open', 'InvalidStateError'); if (d.claimed.has(n)) throw new DOMException('claimed', 'InvalidStateError'); d.claimed.add(n); },
       async releaseInterface(n) { d.claimed.delete(n); },
-      async controlTransferOut(setup) { if (!d.opened) throw new DOMException('not open', 'InvalidStateError'); if (setup.request === 0x22) log('usb signals ' + setup.value); return { status: 'ok' }; },
+      async controlTransferOut(setup) { if (!d.opened) throw new DOMException('not open', 'InvalidStateError'); if (setup.request === 0x22) { log('usb signals ' + setup.value); signals(!!(setup.value & 1), !!(setup.value & 2)); } return { status: 'ok' }; },
       async transferIn() {
         for (;;) {
           if (!d.opened) throw new DOMException('closed', 'AbortError');
@@ -95,6 +120,7 @@
   window.__flash = ok => {                            // was der Installer am Ende tut
     if (ok) { dev.fw = P.newFw; dev.elf = P.newElf; }
     dev.rom = false;
+    if (P.lateAfterFlash) dev.bootAt = Date.now() + P.lateAfterFlash;
     if (P.afterIds) {                                 // ab 2.3: derselbe Port wie im Flash-Modus
       window.__present = [rom];
       if (P.sameDevice && window.__granted.includes(main) && !window.__granted.includes(rom)) window.__granted.push(rom);
