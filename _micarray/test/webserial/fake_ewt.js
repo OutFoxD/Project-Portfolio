@@ -21,7 +21,7 @@ class InstallButton extends HTMLElement {
           await port.open({ baudRate: 115200 }); done = () => port.close();
         }
       } catch (e) { window.__log.push('EWT Fehler ' + e.message); return; }
-      window.__log.push('EWT flasht ' + port.name);
+      window.__log.push('EWT flasht ' + port.name); window.__log.push('EWT manifest ' + this.getAttribute('manifest'));
       const el = document.createElement('ewt-install-dialog');
       el.textContent = 'Installer';
       document.body.appendChild(el);

@@ -21,6 +21,7 @@ class Dev:
     def __init__(self, nvs=None):
         self.dir = tempfile.mkdtemp(prefix="hostsim-")
         self.rtc = os.path.join(self.dir, "rtc"); self.nvs = os.path.join(self.dir, "nvs")
+        self.ffat = os.path.join(self.dir, "ffat")           # Flash-Dateisystem (Kurzaufnahmen), bleibt über Starts
         if nvs:
             open(self.nvs, "w").write("".join(f"{k}={v}\n" for k, v in nvs.items()))
         self.next_reset, self.next_wake = "poweron", "none"
@@ -28,7 +29,7 @@ class Dev:
 
     def boot(self, fail="", run_ms=4000, cmds="", reset=None, wake=None, fw=None, speed=50, seed=None):
         self.n += 1
-        env = dict(os.environ, SIM_FAIL=fail, SIM_RUN_MS=str(run_ms), SIM_CMDS=cmds, SIM_RTC=self.rtc, SIM_NVS=self.nvs,
+        env = dict(os.environ, SIM_FAIL=fail, SIM_RUN_MS=str(run_ms), SIM_CMDS=cmds, SIM_RTC=self.rtc, SIM_NVS=self.nvs, SIM_FFAT=self.ffat,
                    SIM_RESET=reset or self.next_reset, SIM_WAKE=wake or self.next_wake, SIM_SPEED=str(speed),
                    SIM_SEED=str(seed if seed is not None else self.n),
                    ASAN_OPTIONS=f"detect_leaks=0:abort_on_error=1:log_path={self.dir}/san",
@@ -487,6 +488,181 @@ def chip_temperatur():
     d = Dev()
     b = d.boot("temp_hang", run_ms=60000); check(b.kind == "crash" and "task_wdt" in b.detail, "Watchdog greift nicht", b)
     b = d.boot("temp_hang", cmds=DIAG); check(b.kind == "ran" and b.mod("temp")["state"] == "gesperrt", "Temperatur nicht gesperrt", b)
+
+# ---------------- Kurzaufnahmen im Flash ----------------
+import ima, math
+
+def clip_file(d, name):
+    return open(os.path.join(d.ffat, "clips", name), "rb").read()
+
+def lag_of(a, b, maxlag=6):
+    """Versatz von b gegenüber a in Samples (+ = b später), wie die Firmware ihn misst"""
+    n = len(a); best, bl = -1e30, 0
+    for l in range(-maxlag, maxlag + 1):
+        s = sum(a[i] * b[i + l] for i in range(maxlag, n - maxlag, 3))
+        if s > best: best, bl = s, l
+    return bl
+
+@scenario
+def kurzaufnahme_start_stopp_und_inhalt():
+    # Quelle aus 60°, -26 dBFS: Die Datei muss sich mit einem unabhängigen Dekoder lesen lassen, 4 Kanäle mit dem
+    # richtigen Pegel und dem richtigen Laufzeitunterschied zwischen den Mics enthalten.
+    d = Dev()
+    b = d.boot("src_deg:60,src_db:-26", run_ms=9000, speed=10, cmds="4000:@cmd clip_start|7000:@cmd clip_stop|8500:@clips")
+    check(b.kind == "ran" and b.has("Kurzaufnahme clip_0001.ima fertig"), "keine Kurzaufnahme", b)
+    lst = b.replies["clips"][0]
+    check(lst["ready"] and len(lst["clips"]) == 1 and abs(lst["clips"][0]["secs"] - 3.0) < 0.3, f"Liste: {lst}", b)
+    fmt, n, ch = ima.decode(clip_file(d, "clip_0001.ima"))
+    check(fmt["channels"] == 4 and fmt["rate"] == 16000 and abs(n / 16000 - 3.0) < 0.3, f"Format {fmt}, {n} Frames", b)
+    for c in range(4):
+        x = ch[c][1600:]; m = sum(x) / len(x)
+        rms = 20 * math.log10(math.sqrt(sum((v - m) ** 2 for v in x) / len(x)) / 32768)
+        check(abs(rms - (-26)) < 2.5, f"Mic {c + 1}: {rms:.1f} dBFS statt -26 (Kodierung kaputt?)", b)
+    # 60°: Mic 1 (45°) ist der Quelle am nächsten, Mic 3 (225°) am weitesten -> Mic 3 hört ~4,6 Samples später
+    l13 = lag_of(ch[0][2000:6000], ch[2][2000:6000])
+    check(4 <= l13 <= 5, f"Versatz Mic 1 -> Mic 3: {l13} Samples statt ~4,6 (Kanäle vertauscht?)", b)
+
+@scenario
+def kurzaufnahme_letzte_sekunden():
+    d = Dev()
+    # Im Simulator kostet das Kodieren (ASan) virtuelle Zeit – deshalb langsamer laufen lassen und lange warten
+    b = d.boot("", run_ms=40000, speed=10, cmds="20000:@cmd clip_last|39000:@clips")
+    check(not b.has("übersprungen"), "Frames übersprungen", b)
+    lst = b.replies["clips"][0]
+    check(lst["clips"] and abs(lst["clips"][0]["secs"] - 15) < 0.3, f"letzte 15 s: {lst}", b)
+    b = Dev().boot("", run_ms=3000, cmds="2000:@cmd clip_start|2100:@cmd clip_last")
+    check(b.replies["cmd"][1]["ok"] is False, "zweite Kurzaufnahme während der ersten angenommen", b)
+
+@scenario
+def kurzaufnahmen_ueberschreiben_aelteste():
+    # 2,5 MB Flash, Reserve 768 kB, eine Aufnahme hält 30 s (960 kB) frei: Nach vier 5-s-Clips muss für den fünften
+    # der älteste weichen. Die neuesten bleiben, die Reserve wird nie angetastet.
+    d = Dev()
+    cmds = "|".join(f"{3000 + i * 7000}:@cmd clip_start|{8000 + i * 7000}:@cmd clip_stop|{9500 + i * 7000}:@clips" for i in range(6))
+    b = d.boot("ffat_kb:2560", run_ms=46000, speed=10, cmds=cmds)
+    check(b.kind == "ran", "läuft nicht durch", b)
+    lists = b.replies["clips"]
+    check(all(l["free_kb"] >= 768 for l in lists), "Reserve unterschritten: " + str([l["free_kb"] for l in lists]), b)
+    names = [c["name"] for c in lists[-1]["clips"]]
+    check(names and names[0] == "clip_0006.ima" and "clip_0001.ima" not in names, f"älteste nicht gelöscht: {names}", b)
+    check(b.has("clip_0001.ima gelöscht (Platz für die neue)"), "kein Hinweis beim Löschen", b)
+
+@scenario
+def kurzaufnahme_stromausfall_wird_repariert():
+    d = Dev()
+    b = d.boot("crash_at:11000", run_ms=14000, speed=10, cmds="5000:@cmd clip_start")   # beim 1. Start wird erst formatiert
+    check(b.kind == "crash", "Absturz fehlt", b)
+    b = d.boot("", run_ms=5000, cmds="4000:@clips")
+    check(b.has("nach Stromausfall repariert"), "Dateikopf nicht repariert", b)
+    lst = b.replies["clips"][0]["clips"]
+    check(lst and lst[0]["secs"] > 4, f"Clip nach Absturz: {lst}", b)
+    fmt, n, ch = ima.decode(clip_file(d, lst[0]["name"]))
+    check(n > 4 * 16000 and len(ch[3]) == n, f"reparierter Clip nicht lesbar: {n} Frames", b)
+
+@scenario
+def kurzaufnahme_vor_dem_schlafen_abgeschlossen():
+    d = Dev()
+    b = d.boot("", run_ms=10000, speed=10, cmds="5000:@cmd clip_start|7000:SLEEP")
+    check(b.kind == "sleep" and b.has("Kurzaufnahme clip_0001.ima fertig"), "vor dem Schlafen nicht abgeschlossen", b)
+    fmt, n, ch = ima.decode(clip_file(d, "clip_0001.ima"))
+    check(abs(n / 16000 - 2.0) < 0.3, f"{n / 16000:.1f} s statt 2", b)
+
+@scenario
+def kurzaufnahme_endet_nach_hoechstens_30s():
+    # ohne Stopp: Schluss nach CLIP_MAX_S – auch der letzte, kurze Block wird geschrieben (sonst hinge der Task)
+    d = Dev()
+    b = d.boot("", run_ms=45000, speed=10, cmds="5000:@cmd clip_start|44000:@clips")
+    lst = b.replies["clips"][0]
+    check(not lst["busy"] and lst["clips"] and abs(lst["clips"][0]["secs"] - 30) < 0.2, f"nach 30 s: {lst}", b)
+    fmt, n, ch = ima.decode(clip_file(d, lst["clips"][0]["name"]))
+    check(n == 30 * 16000, f"{n} Frames statt {30 * 16000}", b)
+
+@scenario
+def kurzaufnahme_waehrend_formatieren_abgelehnt():
+    b = Dev().boot("", run_ms=6000, speed=10, cmds="1500:@cmd clip_start|5500:@cmd clip_start|5700:@cmd clip_stop")
+    r = b.replies["cmd"]
+    check(r[0]["ok"] is False and "bereit" in r[0]["error"].lower() and r[1]["ok"], f"Start beim Formatieren: {r}", b)
+
+@scenario
+def kurzaufnahmen_ohne_flash_oder_psram():
+    b = Dev().boot("ffat_fail", run_ms=5000, cmds="3000:@cmd clip_start|3500:@diag")
+    check(b.kind == "ran" and b.mod("clips")["state"] == "Fehler" and b.replies["cmd"][0]["ok"] is False, "ffat_fail: " + str(b.mod("clips")), b)
+    b = Dev().boot("psram_free_kb:400", run_ms=5000, cmds="3500:@diag")
+    check(b.mod("clips")["state"] == "Fehler" and "PSRAM" in b.mod("clips")["note"], "PSRAM knapp: " + str(b.mod("clips")), b)
+    b = Dev().boot("ffat_hang", run_ms=200000, speed=400, cmds="190000:@diag|190500:@cmd clip_start")
+    check(b.kind == "ran" and b.mod("clips")["note"] == "Start hängt", "Hänger beim Einbinden: " + str(b.mod("clips")), b)
+    b = Dev().boot("ffat_write_fail", run_ms=6000, cmds="3000:@cmd clip_start|5500:@clips")
+    check(b.kind == "ran" and not b.replies["clips"][0]["busy"], "Schreibfehler: Aufnahme läuft weiter", b)
+
+@scenario
+def kurzaufnahmen_ueber_usb_und_http():
+    d = Dev()
+    b = d.boot("", run_ms=11000, speed=10, cmds="5000:@cmd clip_start|7000:@cmd clip_stop|8000:@clips|8100:@clipget clip_0001.ima 0 2048"
+               "|8200:@clipget clip_0001.ima 2048 2048|8300:@clipget ../nvs 0 10|8400:HTTP GET /api/clip?f=clip_0001.ima lan"
+               "|8500:HTTP GET /api/clips lan|8600:HTTP POST /api/clipdel?f=clip_0001.ima lan|8700:HTTP POST /api/clipdel?f=clip_0001.ima lan hdr|8800:@clips")
+    import base64
+    g = b.replies["clipget"]
+    check(g[0]["ok"] and g[0]["total"] > 4096 and len(base64.b64decode(g[0]["b64"])) == 2048, "USB-Stück: " + str(g[0])[:120], b)
+    check(g[2]["ok"] is False, "Pfad außerhalb der Clips gelesen", b)
+    h = b.replies.get("http", [])
+    check(h and h[0]["code"] == 200 and json.loads(h[0]["body"])["stream_bytes"] == g[0]["total"], f"HTTP-Download: {h[:1]}", b)
+    check(h[2]["code"] == 403 and h[3]["code"] == 200, f"Löschen ohne/mit X-MicArray: {[x['code'] for x in h]}", b)
+    check(json.loads(h[1]["body"])["clips"][0]["name"] == "clip_0001.ima", "HTTP-Liste: " + h[1]["body"][:200], b)
+    check(b.replies["clips"][-1]["clips"] == [], "nicht gelöscht", b)
+    check(not os.path.exists(os.path.join(d.ffat, "clips", "clip_0001.ima")), "Datei liegt noch im Flash", b)
+
+# ---------------- Lokalisierung ----------------
+@scenario
+def lokalisierung_richtung():
+    def dirs(b): return [l.get("dir") for l in b.replies["lvl"] if l.get("ok")]
+    for deg in (0, 120, 250):
+        b = Dev().boot(f"src_deg:{deg},src_db:-30", run_ms=4000, speed=20, cmds="3000:@lvl|3300:@lvl|3600:@lvl")
+        ds = dirs(b)
+        check(len(ds) >= 2 and all(x and min(abs(x["deg"] - deg), 360 - abs(x["deg"] - deg)) <= 5 and x["conf"] > 0.5 for x in ds),
+              f"Quelle {deg}°: {ds}", b)
+    b = Dev().boot("", run_ms=4000, speed=20, cmds="3000:@lvl|3500:@lvl")
+    check(dirs(b) and all(x is None for x in dirs(b)), "Richtung ohne Quelle gemeldet: " + str(b.replies["lvl"]), b)
+    b = Dev().boot("src_deg:90,src_db:-64", run_ms=4000, speed=20, cmds="3000:@lvl|3500:@lvl")
+    check(dirs(b) and all(x is None for x in dirs(b)), "Richtung bei Quelle im Rauschen: " + str(b.replies["lvl"]), b)
+    b = Dev().boot("src_deg:90,src_db:-30,src_on:2000+1500", run_ms=6000, speed=20, cmds="1500:@lvl|3000:@lvl|5500:@lvl")
+    ds = [l.get("dir") for l in b.replies["lvl"]]
+    check(len(ds) == 3 and ds[0] is None and ds[1] and ds[2] is None, f"Quelle an/aus: {ds}", b)
+
+# ---------------- Status passt zu den Einstellungen ----------------
+@scenario
+def status_kalibrierung_und_mics():
+    # Klatsch-Kalibrierung aus: die Aufnahme wartet auf keinen Klatscher (Seite und REC-LED dürfen nicht „wartet“ zeigen)
+    b = Dev(nvs={"cfg/cal": "0"}).boot("", run_ms=4000, speed=20, cmds="2500:@cmd rec_on|3000:@status")
+    c = b.replies["status"][0]["cal"]
+    check(b.replies["status"][0]["rec"] and c["on"] is False and c["waiting"] is False, f"Kalibrierung aus: {c}", b)
+    # an (Voreinstellung): wartet, bis die Aufnahme endet
+    b = Dev().boot("", run_ms=5000, speed=20, cmds="2500:@cmd rec_on|3000:@status|3500:@cmd rec_off|4000:@status")
+    c1, c2 = b.replies["status"][0]["cal"], b.replies["status"][1]["cal"]
+    check(c1["on"] and c1["waiting"] and not c2["waiting"], f"Kalibrierung an: {c1} / nach dem Stopp {c2}", b)
+    # Mics: alle liefern / keiner liefert
+    m = Dev().boot("", run_ms=4000, speed=20, cmds="3000:@status").replies["status"][0]["mics"]
+    check(m == {"good": 4, "alive": 4, "of": 4}, f"Mics: {m}", b)
+    b = Dev().boot("no_mics", run_ms=4000, speed=20, cmds="3000:@status")
+    m = b.replies["status"][0]["mics"]
+    check(m["alive"] == 0 and b.replies["status"][0]["level"] < -140, f"ohne Mics: {m}", b)
+    # gespeichertes WLAN, nicht erreichbar: "saved" statt leer (die Seite sagt sonst „WLAN eintragen“)
+    w = Dev(nvs={"cfg/ssid": "Heim"}).boot("", run_ms=4000, speed=20, cmds="3000:@status").replies["status"][0]["wifi"]
+    check(w["saved"] == "Heim" and not w["up"], f"WLAN: {w}", b)
+
+# ---------------- Einrichtungs-WLAN: Anzeige ----------------
+@scenario
+def einrichtungs_wlan_status_anzeige():
+    d = Dev(nvs={"cfg/ssid": "Heim", "cfg/idle": "0"})
+    b = d.boot("net:Heim", run_ms=30000, speed=50, cmds="20000:@status")
+    ai = b.replies["status"][0]["ap_info"]
+    check(b.replies["status"][0]["setup"] and ai["why"] == 3 and 250 <= ai["closes_s"] <= 300, f"nach dem Einschalten: {ai}", b)
+    b = d.boot("net:Heim,net_gone:5000+999999", reset="deepsleep", wake="tap", run_ms=90000, speed=100, cmds="30000:@status|80000:@status")
+    a1, a2 = b.replies["status"][0]["ap_info"], b.replies["status"][1]["ap_info"]
+    check(not b.replies["status"][0]["setup"] and 25 <= a1["opens_s"] <= 40, f"zu, öffnet bald: {a1}", b)
+    check(b.replies["status"][1]["setup"] and a2["why"] == 4 and a2["closes_s"] == -1, f"WLAN fehlt: {a2}", b)
+    b = d.boot("net:Heim", reset="deepsleep", wake="tap", run_ms=8000, cmds="2000:@cmd setup_on|3000:@status")
+    a3 = b.replies["status"][0]["ap_info"]
+    check(a3["why"] == 2 and 880 <= a3["closes_s"] <= 900, f"von Hand: {a3}", b)
 
 for f in SCEN:
     if ONLY and not any(o in f.__name__ for o in ONLY.split(",")): continue   # mehrere mit Komma

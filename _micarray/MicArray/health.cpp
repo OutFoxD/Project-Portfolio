@@ -8,6 +8,7 @@ static const uint32_t MAGIC = 0x4D414732;          // "MAG2"
 static const uint8_t  SAFE_AFTER_CRASHES = 3;
 static const uint32_t STABLE_MS = 10UL * 60000UL;  // so lange ohne Absturz -> Zähler zurück
 static const uint32_t HANG_MS   = 20000;           // Start dauert länger -> als hängend melden
+static uint32_t hangMs[M_COUNT];                     // je Bauteil, Voreinstellung HANG_MS
 
 struct GuardMem {
   uint32_t magic;
@@ -104,8 +105,11 @@ void healthEnter(Mod m) {
   if (m >= M_COUNT) return;
   gm.inProgress |= (1u << m); save();
   uint32_t t = millis(); enterMs[m] = t ? t : 1;
+  hangMs[m] = HANG_MS;
   healthSet(m, ModState::Starting);
 }
+
+void healthAllowLongStart(Mod m, uint32_t ms) { if (m < M_COUNT) hangMs[m] = ms; }
 
 void healthLeave(Mod m, ModState s, const char* n) {
   if (m >= M_COUNT) return;
@@ -128,11 +132,11 @@ bool healthSafeMode() { return gm.safe; }
 const char* healthName(Mod m) {
   static const char* const N[M_COUNT] = {"Einstellungsspeicher", "Mikrofone (I2S)", "BMI160", "LEDs",
                                          "Bluetooth", "WLAN", "Akkumessung", "Touchfläche", "BOOT-Taste",
-                                         "Chip-Temperatur"};
+                                         "Chip-Temperatur", "Kurzaufnahmen"};
   return m < M_COUNT ? N[m] : "?";
 }
 const char* healthKey(Mod m) {
-  static const char* const K[M_COUNT] = {"nvs", "audio", "imu", "leds", "ble", "wifi", "batt", "touch", "boot", "temp"};
+  static const char* const K[M_COUNT] = {"nvs", "audio", "imu", "leds", "ble", "wifi", "batt", "touch", "boot", "temp", "clips"};
   return m < M_COUNT ? K[m] : "?";
 }
 const char* healthStateName(ModState s) {
@@ -154,7 +158,7 @@ void healthLoop(uint32_t nowMs) {
   }
   for (int m = 0; m < M_COUNT; m++)          // Start hängt (ohne Absturz): melden, nicht sperren
     // vorzeichenbehaftet: der WLAN-Task kann seinen Start einen Augenblick nach nowMs eintragen
-    if (enterMs[m] && (int32_t)(nowMs - enterMs[m]) > (int32_t)HANG_MS && st[m] == ModState::Starting)
+    if (enterMs[m] && (int32_t)(nowMs - enterMs[m]) > (int32_t)hangMs[m] && st[m] == ModState::Starting)
       healthSet((Mod)m, ModState::Failed, "Start hängt");
 }
 

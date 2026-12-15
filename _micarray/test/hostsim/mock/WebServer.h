@@ -1,4 +1,5 @@
 #pragma once
+#include "FS.h"
 // Nachbau des Arduino-WebServers mit simulierten Anfragen. SIM_CMDS kann Zeilen der Form
 //   "HTTP <GET|POST> <pfad>[?k=v&…] [hdr] [ap] [noauth] [upload]"
 // enthalten: hdr = Kopf X-MicArray mitschicken, ap = über das Einrichtungs-WLAN (sonst Heimnetz), noauth = ohne
@@ -67,7 +68,16 @@ class WebServer {
   void send_P(int c, PGM_P t, PGM_P b, size_t n) { reply(c, t, b, n); }
   void sendHeader(const String&, const String&, bool = false) {} void setContentLength(size_t) {}
   void sendContent(const String&) {} void sendContent(const char*) {}
-  template <typename T> size_t streamFile(T&, const String&, int = 200) { reply(200, "application/octet-stream", "", 0); return 0; }
+  // Datei senden: geprüft werden Größe und Prüfsumme (die Bytes selbst passen nicht in die Textzeile)
+  size_t streamFile(fs::File& f, const String& type, int code = 200) {
+    std::string b(f.size(), '\0');
+    size_t n = b.empty() ? 0 : f.read((uint8_t*)&b[0], b.size());
+    uint32_t crc = 0xFFFFFFFF;
+    for (size_t i = 0; i < n; i++) { crc ^= (uint8_t)b[i]; for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320 & (0 - (crc & 1))); }
+    char js[160]; snprintf(js, sizeof(js), "{\"stream_bytes\":%zu,\"crc32\":\"%08x\",\"type\":\"%s\"}", n, ~crc, type.c_str());
+    reply(code, "application/json", js, strlen(js));
+    return n;
+  }
   NetworkClient& client() { static NetworkClient c; return c; }
 
   void handleClient() {

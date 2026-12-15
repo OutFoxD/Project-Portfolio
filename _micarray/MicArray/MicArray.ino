@@ -34,6 +34,7 @@
 #include "web.h"
 #include "health.h"
 #include "sensors.h"
+#include "clips.h"
 #include "soc/rtc_cntl_reg.h"
 
 SharedState G;
@@ -153,6 +154,8 @@ static void stopRecording() {
   if (!G.recording) return;
   G.recStopFrame = gLog.head();
   G.recording = false;
+  audioArmCalibration(false);                  // nicht mehr auf einen Klatscher warten (nächste Aufnahme fragt neu)
+  calWaitMs = 0;
   storageStop();
 }
 
@@ -170,6 +173,8 @@ static void shutdownAndSleep(const char* why) {
   dlog("# Ausschalten: %s\n", why);
   stopRecording();
   waitWhile(storageBusy, 100);                   // WAV sauber schließen
+  clipsStop();
+  waitWhile(clipsBusy, 100);                     // Kurzaufnahme sauber abschließen
   waitWhile(wsLinkBusy, 250);                    // Rest der Aufnahme an den Server
   wsLinkStop();
   G.active = false;
@@ -296,6 +301,27 @@ static void setupApLoop(uint32_t now) {
   }
   bool want = !cfg || setupManual || (!autoSuppressed && (autoBoot || autoDown));
   bool idle = !G.apClients && now - webLastRequestMs() > SETUP_AUTO_IDLE_S * 1000UL;
+  // Für die Anzeige: warum offen, wann es schließt bzw. sich öffnet
+  {
+    auto left = [&](uint32_t at) -> int32_t { return (int32_t)(at - now) > 0 ? (int32_t)((at - now) / 1000) : 0; };
+    uint32_t lastUse = webLastRequestMs();
+    if (!G.setupMode && !want) {
+      G.apWhy = 0; G.apClosesS = -1;
+      G.apOpensS = (cfg && wifiDownSince && !autoSuppressed) ? left(wifiDownSince + WIFI_FALLBACK_S * 1000UL) : -1;
+    } else {
+      G.apOpensS = -1;
+      if (!cfg) { G.apWhy = 1; G.apClosesS = -1; }
+      else if (setupManual) {
+        uint32_t base = (int32_t)(lastUse - setupSince) > 0 ? lastUse : setupSince;
+        G.apWhy = 2; G.apClosesS = G.apClients ? -1 : left(base + SETUP_AP_TIMEOUT_MIN * 60000UL);
+      } else if (autoDown) { G.apWhy = 4; G.apClosesS = -1; }
+      else {
+        uint32_t idleAt = lastUse + SETUP_AUTO_IDLE_S * 1000UL;
+        uint32_t at = autoBoot && (int32_t)(bootApUntil - idleAt) > 0 ? bootApUntil : idleAt;
+        G.apWhy = autoBoot ? 3 : 5; G.apClosesS = G.apClients ? -1 : left(at);
+      }
+    }
+  }
   if (want && !G.setupMode) {
     G.setupMode = true;
     if (!setupManual)
@@ -419,6 +445,10 @@ void setup() {
   }
   feedLoopWDT();
   storageBegin();
+  if (healthMayStart(M_CLIPS)) {                 // Kurzaufnahmen im Flash: Einbinden läuft im eigenen Task
+    healthSet(M_CLIPS, ModState::Starting, "wird eingebunden");
+    if (!clipsBegin()) healthSet(M_CLIPS, ModState::Failed, "Task startet nicht");
+  }
   usbLinkBegin();                                // Befehle über USB und COM: immer, auch im Sicherheitsmodus
   feedLoopWDT();
 

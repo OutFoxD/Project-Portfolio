@@ -13,6 +13,7 @@
 #include "health.h"
 #include "link_ws.h"
 #include "sensors.h"
+#include "clips.h"
 #include <WiFi.h>
 #include <esp_system.h>
 
@@ -27,8 +28,12 @@ const char* hostName() {                       // "micarray-3f2a" (für http://m
   return h;
 }
 
+static void micCount(int* good, int* alive);
+
 size_t apiStatus(char* out, size_t len) {
-  char name[100], ssid[80], url[260], file[110], src[40], ip[20] = "";
+  char name[100], ssid[80], saved[80], url[260], file[110], src[40], ip[20] = "";
+  jstr(saved, sizeof(saved), S.wifiSsid);
+  int micsGood, micsAlive; micCount(&micsGood, &micsAlive);
   jstr(name, sizeof(name), S.name);
   String cur = G.wifiUp ? WiFi.SSID() : String("");
   jstr(ssid, sizeof(ssid), cur.c_str());
@@ -37,22 +42,29 @@ size_t apiStatus(char* out, size_t len) {
   jstr(src, sizeof(src), G.calSource);
   if (G.wifiUp) strncpy(ip, WiFi.localIP().toString().c_str(), sizeof(ip) - 1);
   int rssi = G.wifiUp ? WiFi.RSSI() : 0;
+  ClipsInfo ci; clipsInfo(&ci);
   return snprintf(out, len,
     "{\"device\":\"%s\",\"name\":%s,\"fw\":\"%s\",\"uptime\":%lu,\"batt_mv\":%u,\"usb\":%s,\"chg\":%s,\"usb_host\":%s,"
     "\"rec\":%s,\"session\":%lu,\"file\":%s,\"level\":%.1f,"
-    "\"cal\":{\"ok\":%s,\"src\":%s,\"offset\":%d,\"trim\":[%.2f,%.2f,%.2f,%.2f],\"tilt\":%.2f,\"noise\":%.1f},"
+    "\"cal\":{\"ok\":%s,\"on\":%s,\"waiting\":%s,\"src\":%s,\"offset\":%d,\"trim\":[%.2f,%.2f,%.2f,%.2f],\"tilt\":%.2f,\"noise\":%.1f},"
+    "\"mics\":{\"good\":%d,\"alive\":%d,\"of\":%d},"
     "\"cloud\":%s,\"ws_enable\":%s,\"ws_url\":%s,"
-    "\"wifi\":{\"up\":%s,\"ssid\":%s,\"rssi\":%d,\"ip\":\"%s\",\"host\":\"%s.local\"},"
-    "\"setup\":%s,\"ap\":\"%s\",\"ble\":%s,\"ble_linked\":%s,\"usb_stream\":%s,"
+    "\"wifi\":{\"up\":%s,\"ssid\":%s,\"saved\":%s,\"searching\":%s,\"rssi\":%d,\"ip\":\"%s\",\"host\":\"%s.local\"},"
+    "\"setup\":%s,\"ap\":\"%s\",\"ap_info\":{\"why\":%u,\"clients\":%u,\"closes_s\":%ld,\"opens_s\":%ld},"
+    "\"clips\":{\"ready\":%s,\"busy\":%s,\"rec_s\":%.1f,\"n\":%u,\"free_kb\":%lu},"
+    "\"ble\":%s,\"ble_want\":%s,\"ble_linked\":%s,\"usb_stream\":%s,"
     "\"sd\":{\"ok\":%s,\"on\":%s,\"fitted\":%s,\"free_mb\":%lu,\"total_mb\":%lu}}",
     deviceId(), name, FW_VERSION, (unsigned long)(millis() / 1000), (unsigned)(healthOk(M_BATT) ? G.battMv : 0),   // ohne brauchbare Messung: 0
     tf(G.vbus || G.usbHost), tf(G.vbus), tf(G.usbHost),
     tf(G.recording), (unsigned long)G.sessionId, file, audioLevelDbfs(),
-    tf(G.calibrated), src, (int)G.calOffset, G.calTrimDb[0], G.calTrimDb[1], G.calTrimDb[2], G.calTrimDb[3],
-    G.calTilt, G.noiseDbfs,
+    tf(G.calibrated), tf(S.calEnable), tf(G.recording && audioCalibrationArmed()),
+    src, (int)G.calOffset, G.calTrimDb[0], G.calTrimDb[1], G.calTrimDb[2], G.calTrimDb[3], G.calTilt, G.noiseDbfs,
+    micsGood, micsAlive, NUM_CH,
     tf(G.cloud), tf(S.wsEnable), url,
-    tf(G.wifiUp), ssid, rssi, ip, hostName(),
-    tf(G.apUp), deviceId(), tf(G.bleState == 1), tf(G.bleLinked), tf(G.usbStream),
+    tf(G.wifiUp), ssid, saved, tf(!G.wifiUp && G.wifiSearching), rssi, ip, hostName(),
+    tf(G.apUp), deviceId(), (unsigned)G.apWhy, (unsigned)G.apClients, (long)G.apClosesS, (long)G.apOpensS,
+    tf(ci.ready), tf(ci.busy), ci.recMs / 1000.0f, (unsigned)ci.count, (unsigned long)ci.freeKb,
+    tf(G.bleState == 1), tf(bleWanted()), tf(G.bleLinked), tf(G.usbStream),
     tf(G.sdOk), tf(S.sdEnable), tf(SD_ENABLE), (unsigned long)storageFreeMb(), (unsigned long)storageTotalMb());
 }
 
@@ -146,9 +158,29 @@ size_t apiCommand(const char* c, char* out, size_t len) {
   else if (!strcmp(c, "bootloader")) { requestBootloader("web");     msg = "Flash-Modus: Gerät neu verbinden und installieren"; }
   else if (!strcmp(c, "guard_clear")) { healthClear(); requestRestart("Startwächter zurückgesetzt"); msg = "Gesperrte Bauteile freigegeben, Neustart"; }
   else if (!strcmp(c, "factory"))    { settingsFactoryReset(); requestRestart("Werkseinstellungen"); msg = "Werkseinstellungen, Neustart"; }
+  else if (!strcmp(c, "clip_start") || !strcmp(c, "clip_last")) {      // Kurzaufnahme: ab jetzt / die letzten Sekunden
+    ClipStart r = clipsStart(!strcmp(c, "clip_last") ? CLIP_BACK_S : 0);
+    if (r != ClipStart::Ok) { char e[80]; jstr(e, sizeof(e), clipStartText(r)); return snprintf(out, len, "{\"ok\":false,\"error\":%s}", e); }
+    msg = !strcmp(c, "clip_last") ? "Die letzten Sekunden werden gesichert" : "Kurzaufnahme läuft";
+  }
+  else if (!strcmp(c, "clip_stop"))  { clipsStop(); msg = "Kurzaufnahme endet"; }
   if (!msg) return snprintf(out, len, "{\"ok\":false,\"error\":\"Unbekannter Befehl\"}");
   char m[120]; jstr(m, sizeof(m), msg);
   return snprintf(out, len, "{\"ok\":true,\"msg\":%s}", m);
+}
+
+// Pegel je Mic aus dem letzten Messfenster (~250 ms) – klein genug für 4 Abfragen pro Sekunde, auch über die COM-Buchse
+size_t apiLevels(char* out, size_t len) {
+  AudioDiag d;
+  if (!audioDiag(&d)) return snprintf(out, len, "{\"ok\":false,\"seq\":0,\"mics\":[]}");
+  size_t n = snprintf(out, len, "{\"ok\":true,\"seq\":%lu,\"level\":%.1f,\"mics\":[", (unsigned long)d.seq, audioLevelDbfs());
+  for (int c = 0; c < NUM_CH && n < len; c++)
+    n += snprintf(out + n, len - n, "%s{\"rms\":%.1f,\"peak\":%.1f,\"clip\":%lu}", c ? "," : "", d.rmsDb[c], d.peakDb[c], (unsigned long)d.clips[c]);
+  if (n < len) {
+    if (d.doaValid) n += snprintf(out + n, len - n, "],\"dir\":{\"deg\":%.0f,\"conf\":%.2f}}", d.doaDeg, d.doaConf);
+    else n += snprintf(out + n, len - n, "],\"dir\":null}");
+  }
+  return n < len ? n : len - 1;
 }
 
 size_t apiScan(char* out, size_t len) {
@@ -219,24 +251,40 @@ static const char* wifiText(char* b, size_t n) {
   return b;
 }
 
+// Zustand eines Mics aus dem letzten Messfenster – dieselben Regeln für Diagnose und Status
+static const char* micState(const AudioDiag& a, bool fresh, const bool busOk[2], int c) {
+  if (!a.running)              return "aus";
+  if (!fresh)                  return "keine Daten";
+  if (!busOk[micBus[c]])       return "kein Takt";
+  if (a.stuck[c])              return a.zeroFrac[c] > 0.99f ? "stumm" : "klemmt";
+  if (a.rmsDb[c] > -6.0f)      return "unplausibel";   // Vollaussteuerung ohne Ton: Datenleitung offen
+  if (a.clips[c] > 0)          return "übersteuert";
+  if (a.rmsDb[c] < -88.0f)     return "sehr leise";
+  return "ok";
+}
+
+// Für den Status: wie viele Mics sind ok, wie viele liefern überhaupt Ton (-1 = Audio läuft nicht / noch keine Messung)
+static void micCount(int* good, int* alive) {
+  AudioDiag a; bool have = audioDiag(&a);
+  bool fresh = have && millis() - a.ms < 1500, bus[2];
+  *good = *alive = -1;
+  if (!a.running || !fresh || !healthOk(M_AUDIO)) return;
+  for (int b = 0; b < 2; b++) bus[b] = a.winFails[b] == 0;
+  *good = *alive = 0;
+  for (int c = 0; c < NUM_CH; c++) {
+    const char* st = micState(a, true, bus, c);
+    if (!strcmp(st, "ok")) (*good)++;
+    if (micDelivers(st)) (*alive)++;
+  }
+}
+
 static void diagEvaluate(DiagView& v, bool imuOk, uint8_t imuId, const uint8_t* i2c, int ni2c, bool scanned) {
   v.have = audioDiag(&v.a);
   v.age = v.have ? millis() - v.a.ms : 0;
   v.nh = 0;
   bool fresh = v.have && v.age < 1500;
   for (int b = 0; b < 2; b++) v.busOk[b] = fresh && v.a.winFails[b] == 0;
-  for (int c = 0; c < NUM_CH; c++) {
-    const char* st;
-    if (!v.a.running)              st = "aus";
-    else if (!fresh)               st = "keine Daten";
-    else if (!v.busOk[micBus[c]])  st = "kein Takt";
-    else if (v.a.stuck[c])         st = v.a.zeroFrac[c] > 0.99f ? "stumm" : "klemmt";
-    else if (v.a.rmsDb[c] > -6.0f) st = "unplausibel";   // Vollaussteuerung ohne Ton: Datenleitung offen
-    else if (v.a.clips[c] > 0)     st = "übersteuert";
-    else if (v.a.rmsDb[c] < -88.0f) st = "sehr leise";
-    else                           st = "ok";
-    v.state[c] = st;
-  }
+  for (int c = 0; c < NUM_CH; c++) v.state[c] = micState(v.a, fresh, v.busOk, c);
   // Hinweise
   HealthInfo g; healthInfo(&g);
   if (g.safe) hint(v, "Sicherheitsmodus nach %u Abstürzen: nur USB, Einstellungen und Diagnose laufen. Ursache in der Konsole suchen, dann „Gesperrte Bauteile freigeben“.", (unsigned)g.crashes);
@@ -330,7 +378,7 @@ static uint32_t heapBlockKb() { return (uint32_t)(heap_caps_get_largest_free_blo
 struct StackInfo { const char* task; uint32_t size; };
 static const StackInfo STACKS[] = {{"loopTask", STACK_LOOP}, {"capture", STACK_CAPTURE}, {"net", STACK_NET}, {"web", STACK_WEB},
                                    {"usb", STACK_USB}, {"leds", STACK_LEDS}, {"calib", STACK_CALIB}, {"ble", STACK_BLE},
-                                   {"storage", STACK_STORAGE}};
+                                   {"storage", STACK_STORAGE}, {"clips", STACK_CLIPS}};
 static bool stackFree(const StackInfo& s, uint32_t* freeBytes) {    // false: Task läuft nicht
   TaskHandle_t h = xTaskGetHandle(s.task);
   if (!h) return false;

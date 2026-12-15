@@ -3,6 +3,7 @@
 #include "shared.h"
 #include "audio.h"
 #include "api.h"
+#include "clips.h"
 #include "settings.h"
 #include "leds.h"
 #include "health.h"
@@ -38,6 +39,14 @@ static void handleApi(char* line) {          // "@status", "@set k=v&…", "@cmd
   else if (!strcmp(tag, "cmd"))      apiCommand(arg, js, n);
   else if (!strcmp(tag, "scan"))     apiScan(js, n);
   else if (!strcmp(tag, "diag"))     apiDiag(js, n, !strcmp(arg, "full"));
+  else if (!strcmp(tag, "lvl"))      apiLevels(js, n);
+  else if (!strcmp(tag, "clips"))    clipsListJson(js, n);
+  else if (!strcmp(tag, "clipget")) {                 // "@clipget clip_0003.ima 4096 2048" – ein Stück als Base64
+    char nm[24] = ""; unsigned long off = 0, cnt = 2048;
+    sscanf(arg, "%23s %lu %lu", nm, &off, &cnt);
+    clipsReadJson(nm, off, cnt, js, n);
+  }
+  else if (!strcmp(tag, "clipdel"))  snprintf(js, n, clipsDelete(arg) ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"Löschen fehlgeschlagen\"}");
   else snprintf(js, n, "{\"ok\":false,\"error\":\"unbekannt\"}");
   reply(tag, js);
 }

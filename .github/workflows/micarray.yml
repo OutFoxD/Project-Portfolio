@@ -8,7 +8,8 @@
 # 2. browser:   the web tool's connect and install flow in Chrome (needs two diagnostics samples from the
 #               simulator – it builds the simulator itself and runs just those two scenarios).
 # 3. build:     compiles with arduino-cli (compile results are cached, so mostly only changed files compile)
-#               and packs everything that changes on the page.
+#               and packs everything that changes on the page – including the archive of the last 5 versions
+#               (firmware/v/<version>/, firmware/versions.json with the changelog) for the version picker.
 # 4. publish:   only on main and only if 1–3 pass: puts the package on the page, commits it and re-runs the
 #               Pages deploy (a push with the Actions token doesn't start it on its own). Branches named
 #               micarray-* run 1–3 but publish nothing.
@@ -163,6 +164,13 @@ jobs:
           B=_micarray/MicArray/build/esp32.esp32.esp32s3
           python3 _micarray/tools/fw_fingerprint.py "$B/MicArray.ino.bin" micarray/manifest.json _micarray/webtool/manifest.json
 
+      - name: Keep the last versions for the version picker
+        # before the new firmware replaces firmware/: the version published so far is archived from there first
+        run: |
+          B=_micarray/MicArray/build/esp32.esp32.esp32s3
+          python3 _micarray/tools/fw_archive.py --site micarray --bins "$B" --commit "${GITHUB_SHA::7}" --keep 5 \
+            --boot-app0 "$(find ~/.arduino15/packages/esp32/hardware/esp32 -name boot_app0.bin | head -1)"
+
       - name: Pack what changes on the page
         run: |
           set -e
@@ -174,6 +182,8 @@ jobs:
           ls -l micarray/firmware
           git add -A micarray _micarray
           git diff --cached --name-only --diff-filter=d > "$RUNNER_TEMP/changed.txt"   # ohne gelöschte Dateien (tar fände sie nicht)
+          git diff --cached --name-only --diff-filter=D > .micarray-deleted.txt        # gelöschte (alte Versionen) als Liste mitgeben
+          echo .micarray-deleted.txt >> "$RUNNER_TEMP/changed.txt"
           cat "$RUNNER_TEMP/changed.txt"
           tar -czf "$RUNNER_TEMP/site.tgz" -T "$RUNNER_TEMP/changed.txt"
 
@@ -202,6 +212,8 @@ jobs:
         run: |
           set -e
           tar -xzf "$RUNNER_TEMP/site.tgz"
+          if [ -s .micarray-deleted.txt ]; then xargs -d '\n' git rm -q --ignore-unmatch -- < .micarray-deleted.txt; fi
+          rm -f .micarray-deleted.txt
           git config user.name  "micarray-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A micarray _micarray

@@ -1,2 +1,3 @@
 _tools/out/
 _micarray/test/hostsim/build/
+__pycache__/

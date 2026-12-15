@@ -9,6 +9,7 @@
 #include "web.h"
 #include "web_ui.h"        // erzeugt von tools/build_ui.py aus web/ui.html (gzip)
 #include "api.h"
+#include "clips.h"
 #include "shared.h"
 #include "settings.h"
 #include "storage.h"
@@ -113,6 +114,31 @@ static void routes() {
   server->on("/api/diag", HTTP_GET, [] {
     if (!auth()) return;
     sendBig([](char* js, size_t n) { apiDiag(js, n, server->hasArg("full")); });
+  });
+  server->on("/api/lvl", HTTP_GET, [] {
+    if (!auth()) return;
+    char js[400]; apiLevels(js, sizeof(js)); sendJson(200, js);
+  });
+
+  // ---- Kurzaufnahmen im Flash ----
+  server->on("/api/clips", HTTP_GET, [] {
+    if (!auth()) return;
+    sendBig([](char* js, size_t n) { clipsListJson(js, n); });
+  });
+  server->on("/api/clip", HTTP_GET, [] {
+    if (!auth()) return;
+    String n = server->arg("f");
+    File f;
+    if (!clipsOpen(n.c_str(), &f)) { sendJson(404, "{\"ok\":false,\"error\":\"Nicht gefunden\"}"); return; }
+    server->sendHeader("Content-Disposition", "attachment; filename=\"" + n + "\"");
+    server->sendHeader("Cache-Control", "no-store");
+    server->streamFile(f, "audio/wav");
+    f.close();
+  });
+  server->on("/api/clipdel", HTTP_POST, [] {
+    if (!auth() || !sameSite()) return;
+    bool ok = clipsDelete(server->arg("f").c_str());
+    sendJson(ok ? 200 : 400, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"Löschen fehlgeschlagen\"}");
   });
   server->on("/api/scan", HTTP_GET, [] {
     if (!auth()) return;

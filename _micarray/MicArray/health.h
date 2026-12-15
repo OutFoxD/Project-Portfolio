@@ -13,7 +13,7 @@
 //  Einstellungen und Diagnose. Eine Neustart-Schleife ist so nicht möglich.
 //  Aufgehoben wird alles durch Strom weg, die RESET-Taste, neue Firmware oder den Befehl "guard_clear".
 // ---------------------------------------------------------------------
-enum Mod : uint8_t { M_NVS, M_AUDIO, M_IMU, M_LEDS, M_BLE, M_WIFI, M_BATT, M_TOUCH, M_BOOT, M_TEMP, M_COUNT };
+enum Mod : uint8_t { M_NVS, M_AUDIO, M_IMU, M_LEDS, M_BLE, M_WIFI, M_BATT, M_TOUCH, M_BOOT, M_TEMP, M_CLIPS, M_COUNT };
 
 enum class ModState : uint8_t {
   Off,       // nicht gestartet: abgeschaltet, Sicherheitsmodus oder (noch) nicht nötig
@@ -27,6 +27,8 @@ enum class ModState : uint8_t {
 
 void healthBegin();                    // ganz am Anfang von setup()
 bool healthMayStart(Mod m);            // false: gesperrt oder Sicherheitsmodus (Zustand ist dann gesetzt)
+// Darf dieser Start länger als die üblichen 20 s dauern (z. B. Flash beim ersten Mal formatieren)? Nach healthEnter aufrufen.
+void healthAllowLongStart(Mod m, uint32_t ms);
 void healthEnter(Mod m);               // "Modul m startet jetzt" (übersteht einen Absturz)
 void healthLeave(Mod m, ModState s, const char* note = "");   // Start beendet
 void healthSet(Mod m, ModState s, const char* note = "");

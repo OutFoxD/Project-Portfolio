@@ -16,6 +16,7 @@
 //   SIM_FW     Firmware-Kennung (ELF-SHA256), Standard 5e1f…
 // =====================================================================
 #include <Arduino.h>
+#include "config.h"
 #include <Wire.h>
 #include <WiFi.h>
 #include <BLEDevice.h>
@@ -33,6 +34,7 @@
 #include <condition_variable>
 #include <map>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -436,7 +438,38 @@ uint8_t TwoWire::requestFrom(int a, int n) {
 }
 
 // ---------------- I2S ----------------
-struct i2s_chan_t { int port; bool on; uint64_t due; uint32_t desc; i2s_isr_callback_t ovf; void* ctx; };
+struct i2s_chan_t { int port; bool on; uint64_t due; uint32_t desc; i2s_isr_callback_t ovf; void* ctx; uint64_t smp = 0; };
+
+// Schallquelle aus einer Richtung – für Lokalisierung und Kurzaufnahmen. SIM_FAIL=src_deg:<Grad> (wie MIC_ANGLES_DEG,
+// Draufsicht), src_db:<dBFS> (Effektivwert, Voreinstellung -26), src_on:<start+dauer>/… (ms ab Ende von setup; ohne:
+// immer). Signal: sprachähnliches Bandrauschen (24 Töne 300–3000 Hz, ganzzahlige Hz -> nahtlos 1 s lang), als ebene
+// Welle: jedes Mic hört es um (Mic-Position · Richtung) / Schallgeschwindigkeit früher oder später.
+static const int SRC_OS = 16, SRC_N = 16000 * SRC_OS;             // Tabelle mit 256 kHz: Verzögerung auf 4 µs genau
+static std::vector<float> srcTab;
+static int srcShift[4];
+static std::once_flag srcOnce;
+static bool srcActive() { return sim_param("src_deg", -1000) > -1000; }
+static void srcSetup() {
+  srcTab.assign(SRC_N, 0.0f);
+  std::mt19937 rng(1234);
+  const int K = 24;
+  float rms = 32768.0f * powf(10.0f, sim_param("src_db", -26) / 20.0f), a = rms / sqrtf(K / 2.0f);
+  for (int k = 0; k < K; k++) {
+    int f = 300 + (int)(rng() % 2700); float ph = (rng() % 6283) / 1000.0f;
+    for (int i = 0; i < SRC_N; i++) srcTab[i] += a * sinf(2 * (float)M_PI * f * i / (16000.0f * SRC_OS) + ph);
+  }
+  const float ang[4] = MIC_ANGLES_DEG, th = sim_param("src_deg", 0) * (float)M_PI / 180.0f;
+  for (int m = 0; m < 4; m++) {
+    float pm = cosf(ang[m] * (float)M_PI / 180.0f) * cosf(th) + sinf(ang[m] * (float)M_PI / 180.0f) * sinf(th);
+    float t = -MIC_RADIUS_M * pm / 343.0f;                           // näher an der Quelle -> früher
+    srcShift[m] = (int)lroundf(t * 16000.0f * SRC_OS);
+  }
+}
+static inline float srcAt(int mic, uint64_t frame) {
+  long i = (long)((frame * SRC_OS) % SRC_N) - srcShift[mic];
+  i %= SRC_N; if (i < 0) i += SRC_N;
+  return srcTab[i];
+}
 esp_err_t i2s_new_channel(const i2s_chan_config_t* c, i2s_chan_handle_t*, i2s_chan_handle_t* rx) {
   if (sim_fail("i2s_fail")) return ESP_FAIL;
   *rx = new i2s_chan_t{(int)c->id, false, 0, c->dma_desc_num, nullptr, nullptr}; return ESP_OK;
@@ -473,6 +506,18 @@ esp_err_t i2s_channel_read(i2s_chan_handle_t h, void* buf, size_t n, size_t* got
   h->due += dur;
   int32_t* p = (int32_t*)buf;
   for (size_t i = 0; i < n / 4; i++) p[i] = sim_fail("no_mics") ? 0 : (int32_t)((rand() % 4001 - 2000) * 256);
+  if (srcActive() && !sim_fail("no_mics")) {
+    std::call_once(srcOnce, srcSetup);
+    std::string on = sim_str("src_on");
+    if (on.empty() || inWindows("src_on")) {
+      static const int bus[4] = MIC_BUS, slot[4] = MIC_SLOT;
+      for (int m = 0; m < 4; m++) {
+        if (bus[m] != h->port) continue;
+        for (size_t f = 0; f < frames; f++) p[2 * f + slot[m]] += (int32_t)(srcAt(m, h->smp + f) * 8192.0f);   // 16 bit -> Rohwert (>> 13)
+      }
+    }
+  }
+  h->smp += frames;
   *got = n; return ESP_OK;
 }
 

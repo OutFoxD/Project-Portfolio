@@ -102,6 +102,27 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
 .banner.ok{background:#dcfce7;color:#14532d;border-color:#86efac}
 @media (prefers-color-scheme:dark){.banner.ok{background:#12301d;color:#bbf7d0;border-color:#166534}}
 .prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}.prog b{display:block;height:100%;width:0;background:var(--acc)}
+.devbtn{display:flex;align-items:center;gap:6px;max-width:46vw;overflow:hidden}
+.devbtn .dot{width:8px;height:8px;border-radius:50%;background:var(--line);flex:none}
+.devbtn .dot.ok{background:var(--grn)}.devbtn .dot.warn{background:#d97706}
+.devbtn small{color:var(--mut);font-size:12px}
+.devinfo{padding:6px 10px 10px;border-bottom:1px solid var(--line);margin-bottom:4px;font-size:13px}
+.devinfo .row{padding:3px 0}.devinfo .note{color:var(--mut);font-size:12px;margin-top:6px}
+.apid{display:flex;gap:14px;align-items:center;margin:4px 0 6px}
+.apid #apQr{width:92px;height:92px;flex:none;background:#fff;border-radius:6px}
+.apid #apQr svg{width:100%;height:100%;display:block}
+.apid>div:last-child{flex:1;min-width:0}
+button.ic{border:0;background:none;color:var(--acc);cursor:pointer;font:inherit;font-weight:600;padding:0 0 0 6px}
+details.more{margin-top:8px;color:var(--mut);font-size:14px}details.more summary{cursor:pointer;color:var(--ink);font-weight:600;padding:4px 0}
+details.more ul{margin:4px 0 0;padding-left:1.2em}details.more li{margin:3px 0}
+input.swi{appearance:none;-webkit-appearance:none;width:46px;height:28px;border-radius:14px;background:var(--line);position:relative;cursor:pointer;flex:none;margin:0;transition:background .2s}
+input.swi::after{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .2s;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+input.swi:checked{background:var(--grn)}input.swi:checked::after{left:21px}input.swi:disabled{opacity:.5}
+.clip{display:flex;align-items:center;gap:6px;padding:7px 0;border-top:1px solid var(--line)}.clip:first-child{border-top:0}
+.clip .n{flex:1;min-width:0;overflow-wrap:anywhere}.clip .n small{display:block;color:var(--mut)}
+.clip button.b{padding:6px 10px}.clip.cur .n{font-weight:600}
+#locCv{width:100%;max-width:420px;aspect-ratio:1;display:block;margin:0 auto;touch-action:none}
+@media screen{#labelCard{display:none}}
 @media print{header,nav,.card:not(#labelCard),.save,#toast,.noprint{display:none!important}main{padding:0}#labelCard{border:0}}
 </style>
 </head>
@@ -109,7 +130,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
 <header>
   <div class="top">
     <h1 id="title">MicArray <small id="dev"></small></h1>
-    <button class="devbtn hide" id="devBtn" title="Gerät wechseln, hinzufügen oder trennen">Geräte ▾</button>
+    <button class="devbtn hide" id="devBtn" title="Verbundenes Gerät: Details, wechseln, hinzufügen oder trennen"><i class="dot" id="devDot"></i><span id="devBtnT">Geräte</span> ▾</button>
     <div class="leds">
       <span class="led b" id="lOn" title="blau = WLAN: an = verbunden, blinkt = Einrichtungs-WLAN offen"><i></i>ON</span>
       <span class="led r" id="lRec"><i></i>REC</span>
@@ -120,6 +141,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
     <button data-t="status" class="act">Status</button>
     <button data-t="settings">Einstellungen</button>
     <button data-t="files" class="hide">Aufnahmen</button>
+    <button data-t="loc" class="hide">Lokalisierung</button>
     <button data-t="system">System</button>
     <button data-t="diag">Diagnose</button>
   </nav>
@@ -138,6 +160,12 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
   <div id="fwTop"><div class="card hide" id="flashCard">
     <h2>Firmware installieren / aktualisieren</h2>
     <div id="fwRows"></div>
+    <div class="hide" id="fwPick" style="margin:6px 0 2px">
+      <label class="f" style="margin-top:4px" for="fwSel">Version zum Installieren</label>
+      <select id="fwSel"></select>
+      <p class="mut hide" id="fwOld" style="margin:6px 0 0;font-size:13px"></p>
+    </div>
+    <details class="more hide" id="fwLog"><summary>Was ist neu?</summary><div></div></details>
     <ol style="margin:10px 0 10px;padding-left:1.2em">
       <li>Gerät per USB anstecken – am besten an der oberen Buchse (DATEN), am nackten Board an der Buchse neben 5Vin/GND: dort schaltet der Installer den ESP selbst in den Flash-Modus. An der COM-Buchse klappt das nicht mit jedem Rechner – bleibt der Installer bei „Connecting“, <b>BOOT</b> gedrückt halten, kurz <b>RESET</b> drücken, BOOT loslassen.</li>
       <li><b>Installieren</b> tippen. Ist die Seite verbunden, nimmt der Installer genau dieses Gerät – kein zweites Auswahlfenster. Sonst einmal das Gerät wählen (z. B. „USB JTAG/serial debug unit“ oder „USB Single Serial“).</li>
@@ -173,7 +201,22 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
       </div>
       <div style="margin-top:12px" class="mut">Pegel <span id="lvl">–</span></div>
       <div class="meter"><b id="lvlBar"></b></div>
-      <p class="mut hide" id="calHint" style="margin:10px 0 0">Wartet auf den Kalibrier-Klatscher: einmal 30–50 cm über der Mitte klatschen.</p>
+      <p class="mut hide" id="calHint" style="margin:10px 0 0">Wartet auf den Kalibrier-Klatscher: einmal 30–50 cm über der Mitte klatschen. Aufgenommen wird trotzdem schon.</p>
+      <p class="hide" id="stHint" style="margin:10px 0 0;font-size:14px"></p>
+    </div>
+    <div class="card hide" id="clipCard"><h2>Kurzaufnahmen <small class="mut" style="text-transform:none;letter-spacing:0;font-weight:400">im Gerät, ohne SD-Karte</small></h2>
+      <div class="btns">
+        <button class="b" id="clipRec"><span style="color:var(--red)">●</span> Aufnehmen</button>
+        <button class="b" id="clipBack" title="Die Mics hören immer mit: sichert, was in den letzten 15 Sekunden zu hören war">Letzte 15 s sichern</button>
+      </div>
+      <p class="mut" id="clipInfo" style="margin:10px 0 2px;font-size:14px"></p>
+      <div id="clipList"></div>
+      <div class="prog hide" id="clipProg"><b></b></div>
+      <div id="clipPlay" class="hide" style="margin-top:10px">
+        <div class="btns" style="align-items:center;flex-wrap:nowrap"><span class="mut" id="clipNow" style="flex:1;font-size:13px"></span>
+          <select id="clipCh" style="width:auto" title="Welches Mikrofon abspielen"><option value="mix">alle Mics</option><option value="0">Mic 1</option><option value="1">Mic 2</option><option value="2">Mic 3</option><option value="3">Mic 4</option></select></div>
+        <audio id="clipAudio" controls style="width:100%;margin-top:6px"></audio>
+      </div>
     </div>
     <div class="card"><h2>Gerät</h2><div id="sDev"></div></div>
     <div class="card"><h2>Verbindungen</h2><div id="sNet"></div></div>
@@ -207,7 +250,7 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
       <div class="card"><h2>Aufnahme</h2>
         <div class="sw"><div>Auf SD-Karte speichern</div><input type="checkbox" name="sd"></div>
         <div class="sw"><div>Klatsch-Kalibrierung<small>bei der ersten Aufnahme nach dem Aufwachen</small></div><input type="checkbox" name="cal"></div>
-        <div class="sw"><div>Aufnahme beim Einstecken von USB starten</div><input type="checkbox" name="rec_on_usb"></div>
+        <div class="sw"><div>Aufnahme starten, wenn das Ladegerät das Gerät weckt<small>nur aus dem Schlaf: Ladegerät an die untere Buchse stecken. Ist das Gerät schon wach, startet nichts.</small></div><input type="checkbox" name="rec_on_usb"></div>
         <label class="f">Bluetooth (BLE) <small>Audio an Handy/Rechner ohne WLAN. Braucht fast den ganzen freien Arbeitsspeicher: Einrichtungs-WLAN und WLAN brechen dann ab. Nur einschalten, wenn du es wirklich brauchst.</small></label>
         <select name="ble"><option value="0">aus (empfohlen)</option><option value="2">an – Einrichtungs-WLAN und WLAN können abbrechen</option></select>
         <div class="sw"><div>Prüfplatz<small>nie schlafen und nie wegen leerem Akku abschalten – zum Testen ohne Akku oder Sensor</small></div><input type="checkbox" name="bench"></div>
@@ -246,7 +289,22 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
   <!-- ================= SYSTEM ================= -->
   <section id="t-system" class="hide">
     <div id="fwSys"></div>
-    <div class="card" id="labelCard"><h2 class="noprint">Einrichtungs-Etikett</h2>
+    <div class="card" id="apCard"><h2>Einrichtungs-WLAN</h2>
+      <div class="sw" style="padding-top:0"><div><b id="apState">…</b><small id="apSub"></small></div>
+        <input type="checkbox" class="swi" id="apSw" role="switch" aria-label="Einrichtungs-WLAN offen"></div>
+      <div class="apid">
+        <div id="apQr" title="Mit der Handy-Kamera scannen = verbinden"></div>
+        <div>
+          <div class="row"><span>WLAN</span><span id="apSsid"></span></div>
+          <div class="row"><span>Code</span><span><b id="apCode"></b><button class="ic" id="copyCode" title="Code kopieren">kopieren</button></span></div>
+          <div class="row"><span>Adresse</span><span>192.168.4.1</span></div>
+        </div>
+      </div>
+      <details class="more"><summary>Wann öffnet und schließt es sich?</summary><div id="apText"></div></details>
+      <div class="btns" style="margin-top:10px"><button class="b" onclick="print()">Etikett drucken</button></div>
+    </div>
+    <!-- nur zum Drucken: Etikett für die Unterseite des Geräts -->
+    <div class="card" id="labelCard">
       <div class="label">
         <div id="qr"></div>
         <div><b id="lbName">MicArray</b><br>
@@ -255,19 +313,21 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
           <span class="mut">Adresse</span> 192.168.4.1<br>
           <span class="mut" style="font-size:12px">3 s auf den Kopf legen oder Touch halten → Einrichtungs-WLAN</span></div>
       </div>
-      <p class="mut noprint">QR-Code mit der Handy-Kamera scannen = mit dem Einrichtungs-WLAN verbinden. Ausdrucken und unter das Gerät kleben. Derselbe Inhalt passt auch auf einen NFC-Sticker (Eintrag „WLAN“).</p>
-      <div class="btns noprint"><button class="b" onclick="print()">Etikett drucken</button></div>
-    </div>
-    <div class="card"><h2>Einrichtungs-WLAN</h2>
-      <p class="mut" style="margin-top:0" id="apText"></p>
-      <div class="btns" style="margin:0 0 10px"><button class="b" id="copyCode">Code kopieren</button></div>
-      <div class="btns"><button class="b" data-cmd="setup_on">Öffnen</button><button class="b" data-cmd="setup_off">Schließen</button></div>
     </div>
     <div class="card" id="otaCard"><h2>Firmware-Update</h2>
-      <p class="mut" style="margin-top:0">Arduino IDE: <i>Sketch → Kompilierte Binärdatei exportieren</i>, dann die <b>MicArray.ino.bin</b> hier hochladen. Aktuell: <span id="fwV"></span></p>
-      <input type="file" id="fwFile" accept=".bin">
-      <div class="btns" style="margin-top:8px"><button class="b pri" id="fwBtn">Hochladen</button></div>
+      <p style="margin-top:0" id="otaNetTxt">Auf dem Gerät: <span id="fwV"></span></p>
+      <div class="hide" id="otaNetRow">
+        <div class="btns" style="flex-wrap:nowrap;align-items:center"><select id="otaSel" style="flex:1"></select><button class="b pri" id="otaNetBtn">Installieren</button></div>
+        <p class="mut hide" id="otaOld" style="margin:6px 0 0;font-size:13px"></p>
+      </div>
       <div class="prog hide" id="fwProg"><b></b></div>
+      <p class="mut hide" id="fwProgTxt" style="margin:6px 0 0;font-size:13px"></p>
+      <details class="more hide" id="otaLog"><summary>Was ist neu?</summary><div></div></details>
+      <details class="more"><summary>Eigene Datei hochladen (.bin)</summary>
+        <p style="margin:6px 0">Arduino IDE: <i>Sketch → Kompilierte Binärdatei exportieren</i>, dann die <b>MicArray.ino.bin</b> hier hochladen.</p>
+        <input type="file" id="fwFile" accept=".bin">
+        <div class="btns" style="margin-top:8px"><button class="b" id="fwBtn">Hochladen</button></div>
+      </details>
     </div>
     <div class="card"><h2>Gerät</h2>
       <div class="btns">
@@ -279,12 +339,27 @@ ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
     </div>
   </section>
 
+  <!-- ================= LOKALISIERUNG ================= -->
+  <section id="t-loc" class="hide">
+    <div class="card"><h2>Woher kommt der Schall?</h2>
+      <canvas id="locCv" width="420" height="420" aria-label="Richtung des Schalls, Draufsicht"></canvas>
+      <p id="locTxt" style="text-align:center;margin:8px 0 0">Warte auf Messwerte …</p>
+    </div>
+    <div class="card"><h2>So liest du es</h2>
+      <p class="mut" style="margin:0">Das Gerät von oben gesehen: Mic 1 rechts oben, dann gegen den Uhrzeigersinn (wie in der Diagnose), 0° zeigt nach rechts.
+        Der ESP rechnet die Richtung viermal pro Sekunde aus den winzigen Laufzeitunterschieden zwischen den Mics (höchstens 0,3 ms). Je kräftiger
+        der Strahl, desto sicherer die Richtung. Bei Stille, Hall von überall oder Schall von direkt oben zeigt er nichts.</p>
+      <p class="mut" style="margin:8px 0 0"><b>Prüfen:</b> direkt neben Mic 1 sprechen oder schnipsen – der Strahl muss zu Mic 1 zeigen. Zeigt er zu einem anderen Mic oder spiegelverkehrt, sind Mics vertauscht (Diagnose: Reihenfolge prüfen).</p>
+    </div>
+  </section>
+
   <!-- ================= DIAGNOSE ================= -->
   <section id="t-diag" class="hide">
     <div class="card" id="connCard"><h2>Verbindung</h2><div id="connRows"></div></div>
     <div class="card"><h2>Mikrofone</h2>
       <p class="mut" style="margin-top:0">Mit dem Finger leicht über ein Mikro streichen oder draufpusten: Sein Balken muss springen. So prüfst du auch die Reihenfolge (Mic 1 = 45°, dann gegen den Uhrzeigersinn).</p>
       <div id="mics"><span class="mut">Warte auf Messwerte …</span></div>
+      <div class="mut" id="micRate" style="font-size:12px;margin-top:4px;text-align:right"></div>
     </div>
     <div class="card hide" id="hintCard"><h2>Hinweise</h2><ul id="hints"></ul></div>
     <div class="card"><h2>Bauteile</h2><div id="parts"></div>
@@ -314,6 +389,11 @@ let ST = {}, INFO = {}, CFG = {}, tab = 'status';
 
 function toast(t, err) { const e = $('#toast'); e.textContent = t; e.className = 'show' + (err ? ' err' : ''); clearTimeout(e._t); e._t = setTimeout(() => e.className = '', 3500); }
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// Firmware-Version vergleichen: fwGE("2.5.0", "2.5") = true. Neue Funktionen nur ab der Version, die sie kennt.
+const fwGE = (v, w) => { const a = String(v || '').split(/[ .]/).map(Number), b = w.split('.').map(Number);
+  for (let i = 0; i < b.length; i++) { const x = a[i] || 0; if (x !== b[i]) return x > b[i]; } return true; };
+const HAS25 = () => fwGE(INFO.fw, '2.5');              // Pegel 4×/s, Lokalisierung, Kurzaufnahmen, Einrichtungs-WLAN-Status
+const canTalk = () => MODE === 'http' || (SER.port && started);
 
 // ---------------- Verbindung: HTTP (vom Gerät) oder USB (Web Serial) ----------------
 async function http(path, opts) {
@@ -484,12 +564,48 @@ function deviceLabel(p, ports) {
   const k = DEVS.names.get(p) || (unique ? DEVS.store[portKey(p)] : null);
   return { title: k ? (k.name ? `${k.name} · ${k.device}` : k.device) : 'Gerät', sub: usbKind(p.getInfo ? p.getInfo() : {}).label };
 }
+// Knopf oben rechts: immer kurz, womit die Seite verbunden ist (Weg · Firmware) und ob das Gerät antwortet
+function devSummary() {
+  if (MODE === 'http') return { t: 'WLAN', fw: INFO.fw || '', dot: Date.now() - lastStatus < 7000 ? 'ok' : 'warn' };
+  if (!SER.port) return { t: 'nicht verbunden', fw: '', dot: '' };
+  const t = { esp: 'ESP-USB', tiny: 'ESP-USB', com: 'COM' }[SER.usb && SER.usb.kind] || 'USB';
+  return { t, fw: started ? INFO.fw || '' : '', dot: started && Date.now() - SER.lastReply < 7000 ? 'ok' : 'warn' };
+}
+function devBtnRender() {
+  const s = devSummary();
+  $('#devDot').className = 'dot ' + s.dot;
+  $('#devBtnT').innerHTML = esc(s.t) + (s.fw ? ` <small>${esc(s.fw)}</small>` : '');
+}
+// Aufgeklappt: alles, was die Seite über das verbundene Gerät weiß
+function devDetails() {
+  const live = canTalk() && INFO.device ? INFO : null, w = ST.wifi || {}, r = [];
+  if (live) r.push(['Gerät', esc(live.name ? `${live.name} · ${live.device}` : live.device)]);
+  if (MODE === 'http') r.push(['Verbindung', `WLAN · ${esc(location.host)}`]);
+  else if (SER.port) {
+    const u = SER.usb || {}, d = SER.port.device;                 // d: nur über WebUSB (Android)
+    r.push(['Anschluss', esc(u.label)]);
+    r.push(['USB-ID', (u.id || '–') + (u.kind === 'esp' || u.kind === 'tiny' ? ' <span class="mut">ESP32-S3 direkt</span>' : '')]);
+    if (d) r.push(['USB-Gerät', esc([d.manufacturerName, d.productName].filter(Boolean).join(' · ') || '–') + (d.serialNumber ? ` <span class="mut">Nr. ${esc(d.serialNumber)}</span>` : '')]);
+  }
+  if (live) {
+    r.push(['Firmware', esc(live.fw) + (live.elf ? ` <span class="mut">${esc(live.elf)}</span>` : '')]);
+    r.push(['WLAN', w.up ? `${esc(w.ssid)} <span class="mut">${esc(w.ip)}</span>` : '<span class="mut">nicht verbunden</span>']);
+  }
+  if (MODE !== 'http' && SER.port) {
+    const ago = SER.lastReply ? Math.round((Date.now() - SER.lastReply) / 1000) : null;
+    r.push(['Letzte Antwort', ago == null ? '<span class="mut">noch keine</span>' : `vor ${ago} s`]);
+  }
+  const note = MODE !== 'http' && SER.port && !USE_USB ? '<div class="note">Den Namen des Anschlusses (z. B. COM3 oder /dev/ttyACM0) verrät der Browser nicht. ' +
+    'Windows: Geräte-Manager → Anschlüsse (COM &amp; LPT) – der Eintrag, der beim Abstecken verschwindet.</div>' : '';
+  return r.length ? `<div class="devinfo">${rows(r)}${note}</div>` : '';
+}
 async function devMenu(show) {
   const m = $('#devMenu');
   if (!show) { m.classList.add('hide'); return; }
+  if (MODE === 'http') { m.innerHTML = devDetails(); m.classList.remove('hide'); return; }
   const ports = await LINK.granted();
   m._ports = ports;
-  m.innerHTML = ports.map((p, i) => {
+  m.innerHTML = devDetails() + ports.map((p, i) => {
     const l = deviceLabel(p, ports), cur = p === SER.port;
     return `<button data-dev="${i}" class="${cur ? 'cur' : ''}">${cur ? '✓ ' : ''}${esc(l.title)}<small>${esc(l.sub)}${cur ? ' · verbunden' : ''}</small></button>`;
   }).join('') + (ports.length ? '' : '<div class="mut" style="padding:9px 10px">Noch kein Gerät freigegeben.</div>') +
@@ -717,6 +833,9 @@ const API = {
   cmd: c => MODE === 'http' ? http('api/cmd', { method: 'POST', body: new URLSearchParams({ c }) }) : SER.req('cmd', c),
   scan: () => MODE === 'http' ? http('api/scan') : SER.req('scan'),
   diag: full => MODE === 'http' ? http('api/diag' + (full ? '?full=1' : '')) : SER.req('diag', full ? 'full' : '', 4000),
+  lvl: () => MODE === 'http' ? http('api/lvl') : SER.req('lvl', '', 2000),
+  clips: () => MODE === 'http' ? http('api/clips') : SER.req('clips'),
+  clipDel: f => MODE === 'http' ? http('api/clipdel?f=' + encodeURIComponent(f), { method: 'POST' }) : SER.req('clipdel', f),
   files: () => http('api/files'),
   del: f => http('api/del', { method: 'POST', body: new URLSearchParams({ f }) })
 };
@@ -734,29 +853,48 @@ function render() {
   document.title = s.name || s.device || 'MicArray';
   const wu = !!(s.wifi && s.wifi.up);                  // blaue LED = WLAN (wie am Gerät)
   $('#lOn').classList.toggle('on', wu || !!s.setup); $('#lOn').classList.toggle('pulse', !!s.setup);
-  $('#lRec').classList.toggle('on', !!s.rec); $('#lRec').classList.toggle('pulse', s.rec && !(s.cal && s.cal.ok));
+  // Wartet die Aufnahme wirklich auf einen Klatscher? Ab 2.5 sagt es das Gerät (cal.waiting); vorher nur, wenn die
+  // Klatsch-Kalibrierung eingeschaltet ist und noch nicht kalibriert wurde.
+  const c0 = s.cal || {}, calWait = 'waiting' in c0 ? !!c0.waiting : !!(s.rec && !c0.ok && CFG.cal !== false);
+  $('#lRec').classList.toggle('on', !!s.rec); $('#lRec').classList.toggle('pulse', calWait);
   $('#lCloud').classList.toggle('on', !!s.cloud);
   const rb = $('#recBtn'); rb.textContent = s.rec ? 'Aufnahme beenden' : 'Aufnahme starten'; rb.className = 'b big ' + (s.rec ? 'rec' : 'pri');
-  $('#calHint').classList.toggle('hide', !(s.rec && s.cal && !s.cal.ok));
-  const l = s.level ?? -120; $('#lvl').textContent = s.rec ? l.toFixed(0) + ' dBFS' : '–';
-  $('#lvlBar').style.width = (s.rec ? Math.max(0, Math.min(100, (l + 90) / 90 * 100)) : 0) + '%';
-  $('#setupBanner').classList.toggle('hide', !(s.setup && !(s.wifi && s.wifi.ssid))); $('#hostHint').textContent = 'http://' + (s.wifi ? s.wifi.host : '');
+  $('#calHint').classList.toggle('hide', !calWait);
+  // Pegel: immer – die Mics laufen auch ohne Aufnahme (Stille-Erkennung). −150 dBFS heißt: alles exakt 0.
+  const l = s.level ?? -150, silent = l <= -140;
+  $('#lvl').textContent = silent ? '–' : l.toFixed(0) + ' dBFS';
+  $('#lvlBar').style.width = (silent ? 0 : Math.max(0, Math.min(100, (l + 90) / 90 * 100))) + '%';
+  const savedSsid = s.wifi && 'saved' in s.wifi ? s.wifi.saved : (CFG.wifi_ssid || (s.wifi && s.wifi.ssid) || '');
+  const m = s.mics, dest = [s.cloud && 'Server', s.sd && s.sd.ok && s.sd.on && 'SD-Karte', s.usb_stream && 'USB', s.ble_linked && 'Bluetooth'].filter(Boolean);
+  const hint = [];
+  if (m && m.alive === 0) hint.push('<b style="color:var(--red)">Kein Mikrofon liefert Ton.</b> <a href="#" data-goto="diag">Diagnose</a> zeigt, woran es liegt.');
+  else if (m && m.good >= 0 && m.good < m.of) hint.push(`<b style="color:var(--warn)">${m.good} von ${m.of} Mikrofonen ok.</b> <a href="#" data-goto="diag">Diagnose</a>`);
+  else if (!m && silent && s.rec) hint.push('<b style="color:var(--red)">Die Mikrofone liefern nur Nullen.</b> <a href="#" data-goto="diag">Diagnose</a>');
+  if (s.rec && !dest.length) hint.push('<b style="color:var(--warn)">Die Aufnahme läuft, aber nichts nimmt das Audio an</b> – kein Server verbunden' +
+    (s.sd && s.sd.fitted === false ? '' : ', keine SD-Karte') + '. Das Gerät hält nur die letzten 45 s vor.' + (s.clips ? ' Im Gerät speichern: <i>Kurzaufnahmen</i> unten.' : ''));
+  $('#stHint').innerHTML = hint.join('<br>'); $('#stHint').classList.toggle('hide', !hint.length);
+  $('#setupBanner').classList.toggle('hide', !(s.setup && !savedSsid)); $('#hostHint').textContent = 'http://' + (s.wifi ? s.wifi.host : '');
   $('#sDev').innerHTML = rows([
     ['Akku', s.batt_mv ? `${pct(s.batt_mv)} % <span class="mut">(${(s.batt_mv / 1000).toFixed(2)} V)</span>${s.chg ? ' · lädt' : ''}` : (s.usb ? 'kein Akku – Strom über USB' : '–')],
-    ['Aufnahme', s.rec ? `läuft <span class="mut">${esc((s.file || '').replace('/rec/', ''))}</span>` : 'aus'],
+    ['Aufnahme', s.rec ? (dest.length ? `läuft → ${dest.join(', ')}` : '<b style="color:var(--warn)">läuft, geht aber nirgends hin</b>') +
+      (s.file ? ` <span class="mut">${esc(s.file.replace('/rec/', ''))}</span>` : '') : 'aus'],
     s.sd && s.sd.fitted === false ? ['Speicher', 'keine SD-Karte verbaut – Aufnahmen gehen an den Server'] : ['SD-Karte', s.sd ? (s.sd.ok ? `${mb(s.sd.free_mb)} frei von ${mb(s.sd.total_mb)}${s.sd.on ? '' : ' · <span style="color:var(--warn)">Speichern aus</span>'}` : 'keine Karte') : '–'],
     ['Läuft seit', s.uptime != null ? dur(s.uptime) : '–'], ['Firmware', s.fw || '–']]);
   const w = s.wifi || {};
   $('#sNet').innerHTML = rows([
-    ['WLAN', w.up ? `${esc(w.ssid)} <span class="mut">${w.rssi} dBm · ${w.ip}</span>` : '<span class="mut">nicht verbunden</span>'],
+    ['WLAN', w.up ? `${esc(w.ssid)} <span class="mut">${w.rssi} dBm · ${w.ip}</span>` : !savedSsid ? '<span class="mut">kein WLAN eingetragen</span>'
+      : w.searching ? `<span class="mut">sucht „${esc(savedSsid)}“ …</span>` : `<span class="mut">„${esc(savedSsid)}“ nicht verbunden</span>`],
     w.up && ['Adresse', `<a href="http://${w.host}">${w.host}</a>`],
-    ['Server', s.ws_enable ? (s.cloud ? '<b style="color:var(--grn)">verbunden</b>' : '<span class="mut">nicht verbunden</span>') + `<br><span class="mut">${esc(s.ws_url)}</span>` : 'aus'],
-    ['Bluetooth', s.ble ? (s.ble_linked ? 'Empfänger verbunden' : 'bereit') : 'aus'],
+    ['Server', !s.ws_enable ? 'aus' : !s.ws_url ? '<span style="color:var(--warn)">an, aber keine Adresse eingetragen</span>'
+      : (s.cloud ? '<b style="color:var(--grn)">verbunden</b>' : '<span class="mut">nicht verbunden' + (w.up ? '' : ' (kein WLAN)') + '</span>') + `<br><span class="mut">${esc(s.ws_url)}</span>`],
+    ['Bluetooth', s.ble ? (s.ble_linked ? 'Empfänger verbunden' : 'bereit') : (s.ble_want ?? +CFG.ble === 2) ? '<span style="color:var(--red)">eingeschaltet, startet aber nicht</span> <span class="mut">(Diagnose)</span>' : 'aus'],
     ['USB', s.usb_host ? 'Rechner verbunden' + (s.usb_stream ? ' · Audio läuft' : '') : '<span class="mut">nicht verbunden</span>'],
     s.setup && ['Einrichtungs-WLAN', `offen: ${esc(s.ap)}`]]);
   const c = s.cal || {};
   $('#sCal').innerHTML = rows([
-    ['Zustand', c.ok ? (c.src === 'klatscher' ? 'kalibriert (Klatscher)' : 'gespeicherte Werte') : 'noch nicht kalibriert'],
+    ['Zustand', c.ok ? (c.src === 'klatscher' ? 'kalibriert (Klatscher)' : 'gespeicherte Werte')
+      : (c.on === false || CFG.cal === false) ? 'Klatsch-Kalibrierung aus <span class="mut">– aufgenommen wird ohne Abgleich</span>'
+      : c.waiting ? 'wartet auf den Klatscher' : 'noch nicht kalibriert <span class="mut">– bei der nächsten Aufnahme einmal klatschen</span>'],
     c.ok && ['I2S-Versatz', c.offset + ' Samples'],
     c.ok && ['Pegelabgleich', (c.trim || []).map((v, i) => `${i + 1}: ${v > 0 ? '+' : ''}${v.toFixed(1)}`).join(' · ') + ' dB'],
     c.ok && c.src === 'klatscher' && ['Klatscher', c.tilt < 0.1 ? 'mittig' : `${Math.round(Math.asin(Math.min(1, c.tilt)) * 57.3)}° daneben`],
@@ -764,11 +902,40 @@ function render() {
   const fitted = !s.sd || s.sd.fitted !== false;
   $('#form').sd.closest('.sw').classList.toggle('hide', !fitted);
   $('nav button[data-t=files]').classList.toggle('hide', !fitted);
-  $('#apText').textContent = `WLAN „${s.ap || ''}“, Code ${INFO.setup_code || '…'}. Öffnet sich von selbst 5 min nach dem Einschalten und wenn das gespeicherte WLAN 1 min nicht erreichbar ist – außerdem hier, wenn das Gerät 3 s auf dem Kopf liegt oder Touchfläche bzw. BOOT-Taste 3 s gehalten werden. Von Hand geöffnet schließt es nach 15 min ohne Zugriff, sonst sobald 2 min niemand drin war.`;
+  $('nav button[data-t=loc]').classList.toggle('hide', !HAS25());
+  apRender(); clipsRender(); devBtnRender();
 }
 
+// ---------------- Einrichtungs-WLAN: Zustand in einer Zeile, ein Schalter ----------------
+const mmss = t => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+function apRender() {
+  const s = ST, a = s.ap_info, open = !!s.setup, ssid = (s.wifi && (s.wifi.saved || s.wifi.ssid)) || CFG.wifi_ssid || '';
+  const sw = $('#apSw'); if (!sw._busy) { sw.checked = open; sw.disabled = !canTalk(); }
+  const gone = a ? Math.round((Date.now() - lastStatus) / 1000) : 0;     // zählt zwischen zwei Abfragen weiter
+  const cl = a && a.closes_s >= 0 ? Math.max(0, a.closes_s - gone) : -1, op = a && a.opens_s >= 0 ? Math.max(0, a.opens_s - gone) : -1;
+  let st, sub;
+  if (open) {
+    st = 'Offen' + (a && a.clients ? ` · ${a.clients} ${a.clients === 1 ? 'Gerät' : 'Geräte'} verbunden` : '');
+    const why = a ? { 1: 'kein WLAN eingetragen – bleibt offen', 2: 'von Hand geöffnet', 3: 'nach dem Einschalten',
+                      4: `„${esc(ssid)}“ nicht erreichbar – bleibt offen, bis es wieder da ist`, 5: 'wird benutzt' }[a.why] || '' : '';
+    sub = why + (cl >= 0 ? `${why ? ' · ' : ''}schließt in <b>${mmss(cl)}</b>` : a && a.clients ? `${why ? ' · ' : ''}bleibt offen, solange jemand verbunden ist` : '');
+  } else {
+    st = 'Geschlossen';
+    sub = op >= 0 ? `öffnet sich in <b>${mmss(op)}</b> – „${esc(ssid)}“ ist nicht erreichbar` : 'öffnet sich bei Bedarf von selbst';
+  }
+  $('#apState').textContent = st; $('#apSub').innerHTML = sub;
+  $('#apState').style.color = open ? 'var(--grn)' : '';
+  $('#apSsid').textContent = INFO.ap_ssid || s.ap || '';
+  $('#apCode').textContent = INFO.setup_code || '…';
+  $('#apText').innerHTML = `<ul><li><b>Von selbst:</b> 5 min nach dem Einschalten, wenn noch kein WLAN eingetragen ist, und wenn das gespeicherte WLAN 1 min nicht erreichbar ist.</li>
+    <li><b>Von Hand:</b> mit dem Schalter oben, Gerät 3 s auf den Kopf legen, Touchfläche oder BOOT-Taste 3 s halten.</li>
+    <li><b>Schließt:</b> von Hand geöffnet nach 15 min ohne Zugriff, sonst 2 min nachdem das letzte Handy gegangen ist.</li>
+    <li>QR-Code mit der Handy-Kamera scannen = verbinden. „Etikett drucken“ und unter das Gerät kleben; derselbe Inhalt passt auf einen NFC-Sticker (Eintrag „WLAN“).</li></ul>`;
+}
+
+let lastStatus = 0;
 async function poll() {
-  try { ST = await API.status(); render(); } catch (e) { }
+  try { ST = await API.status(); lastStatus = Date.now(); render(); } catch (e) { }
 }
 // ---------------- Einstellungen: wirken sofort ----------------
 // Schalter und Regler beim Loslassen, Texte (Name, Server, Zeitzone) einmal beim Verlassen des Felds,
@@ -899,15 +1066,114 @@ async function loadFiles() {
   }).join('') || '<tr><td class="mut">Noch keine Aufnahmen</td></tr>';
 }
 
-function upload() {
-  const f = $('#fwFile').files[0]; if (!f) { toast('Erst eine .bin-Datei auswählen', true); return; }
-  const x = new XMLHttpRequest(), fd = new FormData(), pr = $('#fwProg');
-  fd.append('firmware', f, f.name); pr.classList.remove('hide');
+function upload(file, expect) {               // expect: {fw, elf} – nach dem Neustart wird geprüft, ob sie läuft
+  const f = file || $('#fwFile').files[0]; if (!f) { toast('Erst eine .bin-Datei auswählen', true); return; }
+  const x = new XMLHttpRequest(), fd = new FormData(), pr = $('#fwProg'), pt = $('#fwProgTxt');
+  fd.append('firmware', f, f.name || 'MicArray.ino.bin'); pr.classList.remove('hide');
+  pt.textContent = 'Wird aufs Gerät übertragen …'; pt.classList.remove('hide');
   x.upload.onprogress = e => pr.firstChild.style.width = (e.loaded / e.total * 100) + '%';
   x.onload = () => { let r = {}; try { r = JSON.parse(x.responseText); } catch (e) { }
-    toast(r.ok ? 'Update fertig – Neustart' : 'Update fehlgeschlagen: ' + (r.error || x.status), !r.ok); if (r.ok) setTimeout(() => location.reload(), 12000); };
-  x.onerror = () => toast('Upload abgebrochen', true);
+    toast(r.ok ? 'Update fertig – Neustart' : 'Update fehlgeschlagen: ' + (r.error || x.status), !r.ok);
+    pt.textContent = r.ok ? 'Fertig – das Gerät startet neu, die Seite lädt in 12 s neu und prüft die Version.' : 'Update fehlgeschlagen: ' + (r.error || x.status);
+    if (r.ok) { try { if (expect) sessionStorage.setItem('micarray.ota', JSON.stringify(expect)); } catch (e) { } setTimeout(() => location.reload(), 12000); } };
+  x.onerror = () => { toast('Upload abgebrochen', true); pt.textContent = 'Übertragung abgebrochen.'; };
   x.open('POST', 'update'); x.setRequestHeader('X-MicArray', '1'); x.send(fd);   // Kopf: Schutz vor fremden Seiten
+}
+
+// ---------------- Versionen und Changelog (firmware/versions.json auf protofox.at) ----------------
+// Das Web-Tool (USB) liegt selbst dort und wählt damit, welche Version der Installer bekommt. Die Seite auf dem Gerät
+// (WLAN) holt die Liste und die Firmware von dort – geht nur, wenn Handy bzw. Rechner Internet haben.
+const SITE = 'https://protofox.at/micarray/';
+let VERS = null;
+const vcmp = (a, b) => { const x = String(a).split(/[ .]/).map(Number), y = String(b).split(/[ .]/).map(Number);
+  for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
+const siteBase = () => MODE === 'http' ? SITE : new URL('.', location.href).href;
+async function loadVersions() {
+  try {
+    const r = await fetch(siteBase() + 'firmware/versions.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json(); if (!Array.isArray(j.versions)) throw new Error('Liste unlesbar');
+    VERS = j;
+  } catch (e) { VERS = { error: e.message || String(e), versions: [], changelog: [] }; }
+  pickRender(); otaNetRender();
+}
+const fmtDate = d => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(d || ''); return m ? `${+m[3]}.${+m[2]}.${m[1]}` : ''; };
+function logHtml(devFw) {                            // Changelog; was neuer ist als die Firmware auf dem Gerät, ist markiert
+  return (VERS.changelog || []).map(e => {
+    const v = VERS.versions.find(x => x.version === e.version), newer = devFw && vcmp(e.version, devFw) > 0;
+    return `<div style="margin:8px 0 0"><b style="color:var(--ink)">${esc(e.version)}</b>${v && v.date ? ` <span class="mut">${fmtDate(v.date)}</span>` : ''}` +
+      `${newer ? ' <span class="st ok">neu für dieses Gerät</span>' : devFw && vcmp(e.version, devFw) === 0 ? ' <span class="st">läuft jetzt</span>' : ''}` +
+      `<ul>${e.changes.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>`;
+  }).join('') || '<p>Kein Changelog gefunden.</p>';
+}
+function verOptions(sel, list) {
+  const key = list.map(x => x.version + x.build).join();
+  if (sel.dataset.k === key) return;
+  const keep = sel.value;
+  sel.innerHTML = list.map((x, i) => `<option value="${i}">${esc(x.version)}${i === 0 ? ' – neueste' : ''}${x.date ? ' · ' + fmtDate(x.date) : ''}</option>`).join('');
+  sel.dataset.k = key; if (keep && +keep < list.length) sel.value = keep;
+}
+const oldTxt = (x, dev) => dev && vcmp(x.version, dev) < 0
+  ? `Älter als die Firmware auf dem Gerät (${esc(dev)}). Die Einstellungen bleiben; was es in ${esc(x.version)} noch nicht gab, fehlt dann.` : '';
+// Web-Tool: Versionsauswahl für den Installer
+function pickRender() {
+  if (MODE !== 'serial') return;
+  const v = VERS && VERS.versions, has = !!(v && v.length);
+  $('#fwPick').classList.toggle('hide', !has); $('#fwLog').classList.toggle('hide', !has);
+  if (!has) return;
+  verOptions($('#fwSel'), v);
+  const dev = SER.port && started ? INFO.fw : '', x = v[+$('#fwSel').value] || v[0], o = oldTxt(x, dev);
+  $('#fwOld').innerHTML = o; $('#fwOld').classList.toggle('hide', !o);
+  $('#fwLog div').innerHTML = logHtml(dev);
+}
+function fwChoose() {
+  const x = VERS.versions[+$('#fwSel').value]; if (!x) return;
+  $('esp-web-install-button').setAttribute('manifest', x.manifest);    // ESP Web Tools: Teile relativ zum Manifest
+  FW.version = x.version + (x.build ? ` (${x.build})` : ''); FW.elf = x.elf || '';
+  fwRender(); pickRender();
+}
+// Gerät (WLAN): Update direkt aus dem Internet
+function otaNetRender() {
+  if (MODE !== 'http') return;
+  const cur = INFO.fw || '', v = VERS && VERS.versions, has = !!(v && v.length), t = $('#otaNetTxt');
+  $('#otaNetRow').classList.toggle('hide', !has); $('#otaLog').classList.toggle('hide', !has);
+  if (!VERS) t.innerHTML = `Auf dem Gerät: <b>${esc(cur)}</b> <span class="mut">· suche neue Firmware …</span>`;
+  else if (!has) t.innerHTML = `Auf dem Gerät: <b>${esc(cur)}</b><br><span class="mut">Keine Verbindung zu protofox.at – dafür braucht das Handy bzw. der Rechner Internet ` +
+    `(im Einrichtungs-WLAN geht das nicht). Sonst unten eine eigene Datei hochladen.</span>`;
+  else {
+    const n = v[0], newer = cur && vcmp(n.version, cur) > 0;
+    t.innerHTML = newer ? `Neue Firmware <b>${esc(n.version)}</b> verfügbar <span class="mut">· auf dem Gerät: ${esc(cur)}</span>`
+                        : `Auf dem Gerät: <b>${esc(cur)}</b> <span class="mut">– aktuell. Ältere Versionen lassen sich hier auch installieren.</span>`;
+    verOptions($('#otaSel'), v);
+    const x = v[+$('#otaSel').value] || v[0], o = oldTxt(x, cur);
+    $('#otaOld').innerHTML = o; $('#otaOld').classList.toggle('hide', !o);
+    $('#otaNetBtn').textContent = x.version === cur ? 'Neu installieren' : `${x.version} installieren`;
+    $('#otaLog div').innerHTML = logHtml(cur);
+  }
+}
+async function otaNet() {
+  const x = VERS && VERS.versions[+$('#otaSel').value]; if (!x) return;
+  if (!confirm(`Firmware ${x.version} aus dem Internet laden und aufs Gerät übertragen? Es startet danach neu (etwa 30 s).` +
+      (vcmp(x.version, INFO.fw) < 0 ? `\n\nDas ist eine ältere Version als ${INFO.fw}.` : ''))) return;
+  const b = $('#otaNetBtn'), pr = $('#fwProg'), pt = $('#fwProgTxt');
+  b.disabled = true; pr.classList.remove('hide'); pr.firstChild.style.width = '0'; pt.classList.remove('hide'); pt.textContent = 'Lade aus dem Internet …';
+  try {
+    const r = await fetch(new URL(x.bin, SITE).href, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const total = +r.headers.get('Content-Length') || x.size, rd = r.body.getReader(), parts = [];
+    let got = 0;
+    for (;;) { const { value, done } = await rd.read(); if (done) break; parts.push(value); got += value.length; pr.firstChild.style.width = Math.min(100, got / total * 100) + '%'; }
+    const blob = new Blob(parts), head = new Uint8Array(await blob.slice(0, 1).arrayBuffer());
+    if (head[0] !== 0xE9 || (x.size && blob.size !== x.size)) throw new Error('Datei unvollständig oder kein ESP-Programm');
+    upload(new File([blob], 'MicArray.ino.bin'), { fw: x.version, elf: x.elf });
+  } catch (e) { toast('Laden fehlgeschlagen: ' + e.message, true); pt.textContent = 'Laden fehlgeschlagen: ' + e.message; pr.classList.add('hide'); }
+  finally { b.disabled = false; }
+}
+function otaCheck() {                                  // nach dem Neustart: läuft die gewünschte Firmware?
+  let o = null; try { o = JSON.parse(sessionStorage.getItem('micarray.ota') || 'null'); sessionStorage.removeItem('micarray.ota'); } catch (e) { }
+  if (!o || !INFO.fw) return;
+  const ok = o.elf && INFO.elf ? o.elf === INFO.elf : INFO.fw === o.fw;
+  toast(ok ? `Firmware ${INFO.fw} läuft – Update geprüft` : `Update nicht übernommen: das Gerät meldet ${INFO.fw} statt ${o.fw}`, !ok);
 }
 
 function safeRender(g) {
@@ -926,15 +1192,16 @@ function label() {
   // Ab 2.4.4 ist der Code zufällig und entsteht beim ersten Start des WLANs – bis dahin kein Etikett (ein QR-Code ohne
   // Passwort würde ein offenes WLAN versprechen)
   $('#lbSsid').textContent = INFO.ap_ssid || ''; $('#lbCode').textContent = INFO.setup_code || 'entsteht beim ersten WLAN-Start';
-  $('#fwV').textContent = INFO.fw || '';
+  otaNetRender();
   if (window.qrcode && INFO.ap_ssid && INFO.setup_code) {
     const q = qrcode(0, 'M'); q.addData(`WIFI:T:WPA;S:${INFO.ap_ssid};P:${INFO.setup_code};;`); q.make();
-    $('#qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
-  } else $('#qr').innerHTML = '';
+    $('#qr').innerHTML = $('#apQr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  } else $('#qr').innerHTML = $('#apQr').innerHTML = '';
+  apRender(); devBtnRender();
 }
 
 // ---------------- Diagnose ----------------
-let diagBusy = false, lastI2c = null;
+let diagBusy = false, lastI2c = null, lastDiag = 0;
 const ST_CLASS = s => s === 'ok' ? 'ok' : (s === 'übersteuert' || s === 'sehr leise') ? 'warn' : 'err';
 const ST_COLOR = { ok: 'var(--grn)', warn: '#d97706', err: 'var(--red)' };
 const db = v => Math.max(0, Math.min(100, (v + 100)));
@@ -946,12 +1213,14 @@ async function pollDiag(full) {
 function renderDiag(d) {
   if (!d || !d.audio) return;
   const a = d.audio, sd = [a.bus[0].sd_pin, a.bus[1].sd_pin];
-  $('#mics').innerHTML = a.mics.map(m => {
-    const c = ST_CLASS(m.state);
-    return `<div class="mic"><div class="mh"><b>Mic ${m.n}</b><span class="mut">${m.angle}° · I2S${m.bus} ${m.side === 'L' ? 'links (L/R an GND)' : 'rechts (L/R an 3V3)'} · Daten GPIO${sd[m.bus]}</span><span class="st ${c}">${esc(m.state)}</span></div>
-      <div class="mbar"><b style="width:${db(m.rms)}%;background:${ST_COLOR[c]}"></b><i style="left:${db(m.peak)}%"></i></div>
-      <div class="mut mn">${m.rms.toFixed(1)} dBFS · Spitze ${m.peak.toFixed(0)} · DC ${m.dc} · ${Math.round(m.zero * 100)} % Nullen${m.clip ? ` · ${m.clip}× am Anschlag` : ''}</div></div>`;
+  const fresh = LVL && Date.now() - LVL.at < 700 ? LVL : null;      // die schnellen Pegel sind neuer: nicht zurückspringen
+  $('#mics').innerHTML = a.mics.map((m, i) => {
+    const c = ST_CLASS(m.state), f = fresh && fresh.mics[i] ? fresh.mics[i] : m;
+    return `<div class="mic" data-n="${m.n}"><div class="mh"><b>Mic ${m.n}</b><span class="mut">${m.angle}° · I2S${m.bus} ${m.side === 'L' ? 'links (L/R an GND)' : 'rechts (L/R an 3V3)'} · Daten GPIO${sd[m.bus]}</span><span class="st ${c}">${esc(m.state)}</span></div>
+      <div class="mbar"><b style="width:${db(f.rms)}%;background:${ST_COLOR[c]}"></b><i style="left:${db(f.peak)}%"></i></div>
+      <div class="mut mn"><span class="lv">${lvTxt(f)}</span> · DC ${m.dc} · ${Math.round(m.zero * 100)} % Nullen${m.clip ? ` · ${m.clip}× am Anschlag` : ''}</div></div>`;
   }).join('');
+  $('#micRate').textContent = HAS25() ? 'Pegel 4× pro Sekunde' : '';
   $('#hints').innerHTML = d.hints.length ? d.hints.map(h => `<li>${esc(h)}</li>`).join('') : '<li>Keine Auffälligkeiten.</li>';
   $('#hintCard').classList.remove('hide');
   if (d.i2c) lastI2c = d.i2c;
@@ -979,6 +1248,7 @@ function renderDiag(d) {
       ` · ${sn.touch.pressed ? '<b>berührt</b>' : 'frei'} · ${sn.touch.delta_pct > 0 ? '+' : ''}${sn.touch.delta_pct.toFixed(1)} % (Schwelle ${sn.touch.thr_pct} %)` : ''))],
     sn && ['BOOT-Taste', chip(mod('boot').state) + mut(esc(mod('boot').note) + (sn.boot.pressed ? ' · <b>gedrückt</b>' : ''))],
     sn && ['Chip-Temperatur', chip(mod('temp').state) + mut(esc(mod('temp').note))],
+    (d.modules || []).some(m => m.key === 'clips') ? ['Kurzaufnahmen', chip(mod('clips').state) + mut(esc(mod('clips').note))] : null,
     ['LEDs', chip(mod('leds').state) + mut(esc(mod('leds').note) + (d.led_blue && BLUE[d.led_blue] ? ` · blau ${esc(d.led_blue)}: ${BLUE[d.led_blue]}` : ''))],
     ['Bluetooth', chip(mod('ble').state) + mut(esc(mod('ble').note))],
     ['WLAN', chip(mod('wifi').state) + mut(esc(mod('wifi').note || d.sys.wifi) + (d.sys.rssi ? ` · ${d.sys.rssi} dBm` : ''))],
@@ -1004,19 +1274,271 @@ function renderDiag(d) {
   connRender();
 }
 
+// ---------------- Pegel 4× pro Sekunde (Diagnose, Lokalisierung) ----------------
+// Nur solange einer der beiden Reiter offen ist: eine kleine Abfrage (@lvl, ~300 Byte) statt der ganzen Diagnose.
+let LVL = null, lvlBusy = false;
+const lvTxt = m => `${m.rms.toFixed(1)} dBFS · Spitze ${m.peak.toFixed(0)}`;
+async function pollLvl() {
+  if (lvlBusy || !canTalk() || !HAS25()) return;
+  lvlBusy = true;
+  try {
+    const l = await API.lvl();
+    if (l && l.ok) { l.at = Date.now(); LVL = l; if (tab === 'diag') micsLive(l); if (tab === 'loc') locData(l); }
+    else if (l && tab === 'loc') locData(null);
+  } catch (e) { } finally { lvlBusy = false; }
+}
+function micsLive(l) {
+  l.mics.forEach((m, i) => {
+    const el = $(`#mics .mic[data-n="${i + 1}"]`); if (!el) return;
+    el.querySelector('.mbar b').style.width = db(m.rms) + '%';
+    el.querySelector('.mbar i').style.left = db(m.peak) + '%';
+    el.querySelector('.lv').textContent = lvTxt(m);
+  });
+}
+
+// ---------------- Lokalisierung: Richtung vom ESP, gezeichnet im Browser ----------------
+const LOC = { deg: null, conf: 0, at: 0, shown: null, alpha: 0, trail: [], raf: 0, lvl: null };
+function locData(l) {
+  LOC.lvl = l;
+  const now = performance.now();
+  if (l && l.dir) {
+    LOC.deg = l.dir.deg; LOC.conf = l.dir.conf; LOC.at = now;
+    LOC.trail.push({ deg: l.dir.deg, c: l.dir.conf, t: now }); if (LOC.trail.length > 24) LOC.trail.shift();
+  }
+  const angs = INFO.mic_angles || [45, 135, 225, 315];
+  const near = l && l.dir ? angs.reduce((b, a, i) => Math.abs(((l.dir.deg - a + 540) % 360) - 180) < Math.abs(((l.dir.deg - angs[b] + 540) % 360) - 180) ? i : b, 0) : -1;
+  $('#locTxt').innerHTML = !l ? '<span class="mut">Keine Messwerte – läuft das Audio? (Diagnose)</span>'
+    : l.dir ? `Richtung <b>${Math.round(l.dir.deg)}°</b> <span class="mut">· am nächsten an Mic ${near + 1} · Sicherheit ${Math.round(l.dir.conf * 100)} % · Pegel ${l.level.toFixed(0)} dBFS</span>`
+    : `<span class="mut">Kein klares Signal (Pegel ${l.level.toFixed(0)} dBFS) – zu leise, oder der Schall kommt von überall.</span>`;
+  locStart();
+}
+function locStart() { if (!LOC.raf && tab === 'loc') LOC.raf = requestAnimationFrame(locDraw); }
+function locDraw(now) {
+  LOC.raf = 0;
+  if (tab !== 'loc' || document.visibilityState !== 'visible') return;
+  const cv = $('#locCv'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 300;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = cv.height = Math.round(W * dpr); }
+  const g = cv.getContext('2d'), css = getComputedStyle(document.documentElement), col = k => css.getPropertyValue(k).trim();
+  const ink = col('--ink'), mutc = col('--mut'), line = col('--line'), acc = col('--acc'), grn = col('--grn'), card = col('--card');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, W);
+  const c = W / 2, R = W * 0.44, rd = R * 0.34;
+  const P = (deg, rr) => [c + rr * Math.cos(deg * Math.PI / 180), c - rr * Math.sin(deg * Math.PI / 180)];   // Draufsicht, gegen den Uhrzeigersinn
+  // Skala
+  g.strokeStyle = line; g.lineWidth = 1; g.beginPath(); g.arc(c, c, R, 0, 2 * Math.PI); g.stroke();
+  g.fillStyle = mutc; g.font = `${Math.max(10, W * 0.032)}px system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let d = 0; d < 360; d += 30) {
+    const [x1, y1] = P(d, R), [x2, y2] = P(d, R - (d % 90 ? 5 : 10));
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+    if (d % 90 === 0) { const [x, y] = P(d, R - 22); g.fillText(d + '°', x, y); }
+  }
+  // Strahl: dreht sich weich zur gemessenen Richtung, verblasst ohne neue Messung
+  const age = now - LOC.at, vis = LOC.deg != null && age < 1500 ? Math.max(0.15, LOC.conf) * (age < 600 ? 1 : 1 - (age - 600) / 900) : 0;
+  LOC.alpha += (vis - LOC.alpha) * 0.12;
+  if (LOC.deg != null) {
+    if (LOC.shown == null) LOC.shown = LOC.deg;
+    LOC.shown = (LOC.shown + ((((LOC.deg - LOC.shown) % 360) + 540) % 360 - 180) * 0.18 + 360) % 360;
+  }
+  window.__locShown = LOC.alpha > 0.05 ? LOC.shown : null;         // für die Tests
+  if (LOC.alpha > 0.01 && LOC.shown != null) {
+    const a0 = (LOC.shown + 14) * Math.PI / 180, a1 = (LOC.shown - 14) * Math.PI / 180;
+    const gr = g.createRadialGradient(c, c, rd * 0.6, c, c, R);
+    gr.addColorStop(0, acc); gr.addColorStop(1, 'transparent');
+    g.globalAlpha = LOC.alpha * 0.75; g.fillStyle = gr;
+    g.beginPath(); g.moveTo(c, c); g.arc(c, c, R, -a0, -a1); g.closePath(); g.fill();
+    g.globalAlpha = LOC.alpha; g.fillStyle = acc;
+    const [x, y] = P(LOC.shown, R); g.beginPath(); g.arc(x, y, 6, 0, 2 * Math.PI); g.fill();
+    g.globalAlpha = 1;
+  }
+  // die letzten Richtungen als Punkte am Rand (4 s)
+  for (const t of LOC.trail) {
+    const k = 1 - (now - t.t) / 4000; if (k <= 0) continue;
+    const [x, y] = P(t.deg, R + 1); g.globalAlpha = k * 0.6 * Math.max(0.3, t.c); g.fillStyle = acc;
+    g.beginPath(); g.arc(x, y, 3, 0, 2 * Math.PI); g.fill();
+  }
+  g.globalAlpha = 1;
+  // Gerät mit den 4 Mics (Größe = Pegel)
+  g.fillStyle = card; g.strokeStyle = mutc; g.lineWidth = 1.5;
+  g.beginPath(); g.arc(c, c, rd, 0, 2 * Math.PI); g.fill(); g.stroke();
+  const angs = INFO.mic_angles || [45, 135, 225, 315], ms = LOC.lvl && LOC.lvl.mics;
+  angs.forEach((ang, i) => {
+    const [x, y] = P(ang, rd * 0.7), lv = ms && ms[i] ? Math.max(0, Math.min(1, (ms[i].rms + 80) / 60)) : 0;
+    g.fillStyle = grn; g.globalAlpha = 0.25 + 0.75 * lv; g.beginPath(); g.arc(x, y, 4 + 6 * lv, 0, 2 * Math.PI); g.fill();
+    g.globalAlpha = 1; g.fillStyle = ink; g.font = `600 ${Math.max(10, W * 0.03)}px system-ui,sans-serif`;
+    const [tx, ty] = P(ang, rd * 0.7 - 16); g.fillText(String(i + 1), tx, ty);
+  });
+  if (LOC.alpha > 0.01 || LOC.trail.some(t => now - t.t < 4000) || LOC.lvl) LOC.raf = requestAnimationFrame(locDraw);
+}
+
+// ---------------- Kurzaufnahmen: im Flash des Geräts, abspielen und als WAV laden ----------------
+// Das Gerät speichert IMA-ADPCM (4 Bit je Sample, 4 Kanäle, 32 kB/s). Gängige Programme lesen das mit 4 Kanälen
+// nicht – die Seite entpackt es selbst und gibt eine normale WAV-Datei (16 Bit, 4 Kanäle) weiter.
+const CLIPS = { list: null, sig: '', cache: new Map(), loading: false, cur: null };
+const IMA_STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230,
+  253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660,
+  4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
+const IMA_IDX = [-1, -1, -1, -1, 2, 4, 6, 8];
+function imaDecode(buf) {
+  const v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength), str = (o, n) => String.fromCharCode(...buf.subarray(o, o + n));
+  if (buf.length < 60 || str(0, 4) !== 'RIFF' || str(8, 4) !== 'WAVE') throw new Error('keine Kurzaufnahme (Dateikopf fehlt)');
+  let p = 12, ch = 0, rate = 0, align = 0, spb = 0, data = -1, dlen = 0, frames = 0;
+  while (p + 8 <= buf.length) {
+    const id = str(p, 4), sz = v.getUint32(p + 4, true);
+    if (id === 'fmt ') {
+      if (v.getUint16(p + 8, true) !== 0x11) throw new Error('unbekanntes Format');
+      ch = v.getUint16(p + 10, true); rate = v.getUint32(p + 12, true); align = v.getUint16(p + 20, true); spb = v.getUint16(p + 26, true);
+    } else if (id === 'fact') frames = v.getUint32(p + 8, true);
+    else if (id === 'data') { data = p + 8; dlen = Math.min(sz, buf.length - data); break; }
+    p += 8 + sz + (sz & 1);
+  }
+  if (!ch || data < 0 || spb !== (align - 4 * ch) * 2 / ch + 1) throw new Error('Dateikopf beschädigt');
+  const nb = Math.floor(dlen / align);
+  if (!frames || frames > nb * spb) frames = nb * spb;
+  const pcm = Array.from({ length: ch }, () => new Int16Array(frames));
+  for (let b = 0; b < nb; b++) {
+    const o = data + b * align, base = b * spb;
+    for (let c = 0; c < ch; c++) {
+      const out = pcm[c];
+      let pred = v.getInt16(o + 4 * c, true), idx = Math.min(88, buf[o + 4 * c + 2]), n = base;
+      if (n < frames) out[n] = pred; n++;
+      for (let q = o + 4 * ch + 4 * c; q < o + align; q += 4 * ch)    // je Kanal 4 Byte = 8 Samples, reihum
+        for (let k = 0; k < 8; k++) {
+          const code = (buf[q + (k >> 1)] >> ((k & 1) * 4)) & 15, st = IMA_STEP[idx];
+          let d = st >> 3; if (code & 4) d += st; if (code & 2) d += st >> 1; if (code & 1) d += st >> 2;
+          pred = code & 8 ? pred - d : pred + d; if (pred > 32767) pred = 32767; else if (pred < -32768) pred = -32768;
+          idx += IMA_IDX[code & 7]; if (idx < 0) idx = 0; else if (idx > 88) idx = 88;
+          if (n < frames) out[n] = pred; n++;
+        }
+    }
+  }
+  return { ch, rate, frames, pcm };
+}
+function wavBlob(chs, rate) {                         // 16 Bit PCM, ein oder mehrere Kanäle
+  const n = chs[0].length, C = chs.length, b = new ArrayBuffer(44 + n * C * 2), v = new DataView(b);
+  const w = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * C * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+  v.setUint16(22, C, true); v.setUint32(24, rate, true); v.setUint32(28, rate * C * 2, true); v.setUint16(32, C * 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, n * C * 2, true);
+  const d = new Int16Array(b, 44);
+  for (let c = 0; c < C; c++) { const x = chs[c]; for (let i = 0; i < n; i++) d[i * C + c] = x[i]; }
+  return new Blob([b], { type: 'audio/wav' });
+}
+const kb = k => k >= 1024 ? (k / 1024).toFixed(1).replace('.', ',') + ' MB' : Math.round(k) + ' kB';
+function clipsRender() {
+  const c = ST.clips, card = $('#clipCard');
+  card.classList.toggle('hide', !c);
+  if (!c) return;
+  const back = c.busy && CLIPS.list && CLIPS.list.kind === 'back';
+  const rb = $('#clipRec'), bb = $('#clipBack');
+  rb.innerHTML = c.busy && !back ? `■ Stopp <span style="font-weight:400">(${Math.floor(c.rec_s)} s)</span>` : '<span style="color:var(--red)">●</span> Aufnehmen';
+  rb.className = 'b' + (c.busy && !back ? ' rec' : '');
+  rb.disabled = !c.ready || back || !canTalk();
+  bb.textContent = back ? 'sichert …' : 'Letzte 15 s sichern';
+  bb.disabled = !c.ready || c.busy || !canTalk();
+  const sig = [c.n, c.busy, c.ready].join();
+  if (sig !== CLIPS.sig) { CLIPS.sig = sig; clipsLoad(); }
+}
+async function clipsLoad() {
+  let r;
+  try { r = await API.clips(); } catch (e) { return; }
+  if (!r || r.ok === false || !Array.isArray(r.clips)) return;
+  CLIPS.list = r;
+  const n = r.clips.length;
+  $('#clipInfo').innerHTML = !r.ready ? 'Flash-Speicher nicht bereit – beim allerersten Start wird er eingerichtet (ca. 1 min). Bleibt das so: Diagnose → Bauteile.'
+    : `${n ? n + (n === 1 ? ' Aufnahme' : ' Aufnahmen') : 'Noch keine Aufnahmen'} · ${kb(r.free_kb)} frei` +
+      ` <span class="mut">– höchstens ${r.max_s} s je Aufnahme. Wird der Platz knapp, ersetzt die neue die älteste; ${kb(r.reserve_kb)} bleiben immer frei.</span>`;
+  $('#clipList').innerHTML = r.clips.map(c => {
+    const d = c.time > 1.6e9 ? new Date(c.time * 1000).toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' }) + ' · ' : '';
+    return `<div class="clip${CLIPS.cur === c.name ? ' cur' : ''}"><div class="n">${esc(c.name.replace(/\.ima$/, ''))}<small>${d}${c.secs.toFixed(1).replace('.', ',')} s · ${kb(c.bytes / 1024)}</small></div>
+      <button class="b" data-cplay="${esc(c.name)}" title="Anhören" aria-label="Anhören">▶</button>
+      <button class="b" data-cdl="${esc(c.name)}" title="Als WAV-Datei laden (16 Bit, 4 Kanäle)" aria-label="Laden">⬇</button>
+      <button class="b warn" data-cdel="${esc(c.name)}" title="Löschen" aria-label="Löschen">✕</button></div>`;
+  }).join('');
+  clipsRender();
+}
+async function clipBytes(c, prog) {
+  if (MODE === 'http') {
+    const r = await fetch('api/clip?f=' + encodeURIComponent(c.name));
+    if (!r.ok) throw new Error('Laden fehlgeschlagen (HTTP ' + r.status + ')');
+    const total = +r.headers.get('Content-Length') || c.bytes, rd = r.body.getReader(), parts = [];
+    let got = 0;
+    for (;;) { const { value, done } = await rd.read(); if (done) break; parts.push(value); got += value.length; prog(got / total); }
+    const out = new Uint8Array(got); let o = 0; for (const x of parts) { out.set(x, o); o += x.length; }
+    return out;
+  }
+  // USB: in Stücken zu 2 kB (Base64), drei Anfragen gleichzeitig unterwegs – so gibt es keine Pausen
+  const N = 2048, total = c.bytes, out = new Uint8Array(total);
+  let next = 0, got = 0, end = total;
+  const worker = async () => {
+    while (next < end) {
+      const off = next; next += N;
+      const r = await SER.req('clipget', `${c.name} ${off} ${N}`, 6000);
+      if (!r.ok) throw new Error(r.error || 'Lesen fehlgeschlagen');
+      const b = Uint8Array.from(atob(r.b64), x => x.charCodeAt(0));
+      if (r.total < end) end = r.total;
+      out.set(b.subarray(0, Math.max(0, Math.min(b.length, total - off))), off); got += b.length; prog(got / end);
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  return out.subarray(0, end);
+}
+async function clipData(name) {
+  if (CLIPS.cache.has(name)) return CLIPS.cache.get(name);
+  const c = CLIPS.list && CLIPS.list.clips.find(x => x.name === name); if (!c) throw new Error('nicht mehr da');
+  if (CLIPS.loading) throw new Error('Es wird gerade eine Aufnahme geladen');
+  CLIPS.loading = true;
+  const pr = $('#clipProg'); pr.classList.remove('hide'); pr.firstChild.style.width = '0';
+  try {
+    const d = imaDecode(await clipBytes(c, f => pr.firstChild.style.width = Math.round(Math.min(1, f) * 100) + '%'));
+    CLIPS.cache.set(name, d); while (CLIPS.cache.size > 2) CLIPS.cache.delete(CLIPS.cache.keys().next().value);
+    return d;
+  } finally { CLIPS.loading = false; pr.classList.add('hide'); }
+}
+async function clipPlay(name) {
+  let d; try { d = await clipData(name); } catch (e) { toast(e.message, true); return; }
+  CLIPS.cur = name;
+  const sel = $('#clipCh').value, n = d.frames, mono = new Int16Array(n);
+  const src = sel === 'mix' ? d.pcm : [d.pcm[+sel]];
+  let peak = 1;
+  for (let i = 0; i < n; i++) { let s = 0; for (const x of src) s += x[i]; s /= src.length; mono[i] = s; if (Math.abs(s) > peak) peak = Math.abs(s); }
+  const gain = Math.min(20, 29000 / peak);              // nur zum Anhören lauter (die geladene Datei bleibt unverändert)
+  if (gain > 1.05) for (let i = 0; i < n; i++) mono[i] = mono[i] * gain;
+  const a = $('#clipAudio'); if (a._url) URL.revokeObjectURL(a._url);
+  a._url = a.src = URL.createObjectURL(wavBlob([mono], d.rate));
+  $('#clipNow').textContent = `${name.replace(/\.ima$/, '')} · ${sel === 'mix' ? 'alle Mics' : 'Mic ' + (+sel + 1)}` + (gain > 1.05 ? ` · zum Anhören ${Math.round(20 * Math.log10(gain))} dB lauter` : '');
+  $('#clipPlay').classList.remove('hide');
+  $$('#clipList .clip').forEach(e => e.classList.toggle('cur', !!e.querySelector(`[data-cplay="${CSS.escape(name)}"]`)));
+  a.play().catch(() => { });
+}
+async function clipDownload(name) {
+  let d; try { d = await clipData(name); } catch (e) { toast(e.message, true); return; }
+  const a = document.createElement('a'), url = URL.createObjectURL(wavBlob(d.pcm, d.rate));
+  a.href = url; a.download = name.replace(/\.ima$/, '.wav'); document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+async function clipDelete(name) {
+  if (!confirm(`„${name.replace(/\.ima$/, '')}“ löschen?`)) return;
+  try { const r = await API.clipDel(name); toast(r.ok ? 'Gelöscht' : r.error || 'Löschen fehlgeschlagen', !r.ok); } catch (e) { toast(e.message, true); }
+  CLIPS.cache.delete(name); if (CLIPS.cur === name) { CLIPS.cur = null; $('#clipPlay').classList.add('hide'); $('#clipAudio').pause(); }
+  setTimeout(poll, 300); clipsLoad();
+}
+
 function show(t) {
   if (t !== tab) fwJustChecked = false;
   tab = t; $$('nav button').forEach(b => b.classList.toggle('act', b.dataset.t === t));
   $$('main section').forEach(s => s.classList.toggle('hide', s.id !== 't-' + t));
   if (t === 'files') loadFiles().catch(e => toast(e.message, true));
-  if (t === 'diag') { connRender(); pollDiag(true); }
+  if (t === 'diag') { connRender(); pollDiag(true); lastDiag = Date.now(); }
+  if (t === 'diag' || t === 'loc') pollLvl();
+  if (t === 'loc') locStart();
+  if (t === 'system') { apRender(); if (MODE === 'http' && !VERS) loadVersions(); }
   fwPlace();
 }
 
 async function start() {
   if (started) return; started = true;
   try { INFO = await API.info(); label(); } catch (e) { }
-  await poll(); loadSettings();
+  if (MODE === 'http') { otaCheck(); otaNetRender(); }
+  await poll(); loadSettings(); pickRender();
   if (tab === 'diag') pollDiag(true);
 }
 
@@ -1026,10 +1548,24 @@ $('#recBtn').onclick = () => cmd(ST.rec ? 'rec_off' : 'rec_on');
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-cmd]'); if (b) cmd(b.dataset.cmd, b);
   if (e.target.closest('[data-reset]')) SER.reset();
-  const g = e.target.closest('[data-goto]'); if (g) show(g.dataset.goto);
+  const g = e.target.closest('[data-goto]'); if (g) { e.preventDefault(); show(g.dataset.goto); }
   const n = e.target.closest('[data-ssid]'); if (n) { $('#form').wifi_ssid.value = n.dataset.ssid; $('#form').wifi_pass.focus(); wifiState(); }
   const d = e.target.closest('[data-del]'); if (d && confirm(`„${d.dataset.del}“ löschen?`)) API.del(d.dataset.del).then(r => { toast(r.ok ? 'Gelöscht' : r.error, !r.ok); loadFiles(); });
+  const cp = e.target.closest('[data-cplay]'); if (cp) clipPlay(cp.dataset.cplay);
+  const cd = e.target.closest('[data-cdl]'); if (cd) clipDownload(cd.dataset.cdl);
+  const cx = e.target.closest('[data-cdel]'); if (cx) clipDelete(cx.dataset.cdel);
 });
+$('#clipRec').onclick = async () => { await cmd(ST.clips && ST.clips.busy ? 'clip_stop' : 'clip_start'); };
+$('#clipBack').onclick = () => cmd('clip_last');
+$('#clipCh').onchange = () => { if (CLIPS.cur) clipPlay(CLIPS.cur); };
+$('#apSw').onchange = async e => {
+  const sw = e.target, on = sw.checked;
+  if (!on && MODE === 'http' && location.hostname === '192.168.4.1' &&
+      !confirm('Diese Seite läuft über das Einrichtungs-WLAN – schließen trennt sie. Trotzdem schließen?')) { sw.checked = true; return; }
+  sw._busy = true; sw.disabled = true;
+  await cmd(on ? 'setup_on' : 'setup_off');
+  setTimeout(() => { sw._busy = false; poll(); }, 900);
+};
 $('#form').addEventListener('input', () => { ranges(); wifiState(); });
 $('#form').addEventListener('change', e => settingChanged(e.target));   // change = losgelassen / Feld verlassen
 $('#form').addEventListener('submit', e => { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); });
@@ -1039,7 +1575,8 @@ $('#form').addEventListener('keydown', e => {           // Enter in WLAN-/Passwo
   if (e.target.name === 'admin_pass') { e.preventDefault(); applyAdmin(); }
 });
 $('#wifiBtn').onclick = applyWifi; $('#adminBtn').onclick = applyAdmin;
-$('#scanBtn').onclick = scan; $('#fwBtn').onclick = upload;
+$('#scanBtn').onclick = scan; $('#fwBtn').onclick = () => upload();
+$('#fwSel').onchange = fwChoose; $('#otaSel').onchange = otaNetRender; $('#otaNetBtn').onclick = otaNet;
 $('#serBtn').onclick = () => SER.connect();
 $('#devBtn').onclick = e => { e.stopPropagation(); devMenu($('#devMenu').classList.contains('hide')); };
 $('#devMenu').onclick = e => { const b = e.target.closest('[data-dev]'); if (b) devPick(b.dataset.dev); };
@@ -1094,6 +1631,7 @@ function fwRender() {
     ['Auf dem Gerät', dev ? `${esc(dev.fw)}${dev.elf ? ` <span class="mut">${esc(dev.elf)}</span>` : ''}${state}`
       : SER.port ? '<span class="mut">antwortet nicht – Installieren geht trotzdem</span>' : '<span class="mut">nicht verbunden</span>'],
     ['Hier zum Installieren', here + (FW.elf ? ` <span class="mut">${esc(FW.elf)}</span>` : '')]]);
+  pickRender();
 }
 function fwCheck(html, kind) {
   const b = $('#fwCheck'); b.innerHTML = html; b.className = 'banner' + (kind === 'err' ? ' err' : kind === 'ok' ? ' ok' : '');
@@ -1219,6 +1757,7 @@ async function setupFlash() {
     FW.version = m.version || ''; FW.elf = m.micarray_elf || '';
   } catch (e) { }
   fwRender();
+  loadVersions();
   $('#ewt').classList.remove('hide');
   // vor dem Installer an der Reihe (Capture): Port übergeben statt neu wählen lassen
   $('#ewt').addEventListener('click', () => { if (HAS_LINK && !FLASH.busy) handOverPort(); }, true);
@@ -1248,8 +1787,16 @@ if (MODE === 'serial') {
     autoConnect();
   }
 } else start();
-setInterval(() => { if (MODE === 'http' || (SER.port && started)) poll(); }, 2000);
-setInterval(() => { if (tab === 'diag') { connRender(); if (MODE === 'http' || (SER.port && started)) pollDiag(false); } }, 600);
+if (MODE === 'http') $('#devBtn').classList.remove('hide');
+setInterval(() => { if (canTalk()) poll(); devBtnRender(); }, 2000);
+// Diagnose: ganze Auswertung alle 2 s, die Pegel 4× pro Sekunde (ältere Firmware ohne @lvl: wie bisher alle 0,6 s)
+setInterval(() => {
+  if (tab !== 'diag') return;
+  connRender();
+  if (canTalk() && Date.now() - lastDiag >= (HAS25() ? 2000 : 600) - 50) { lastDiag = Date.now(); pollDiag(false); }
+}, 600);
+setInterval(() => { if ((tab === 'diag' || tab === 'loc') && document.visibilityState === 'visible') pollLvl(); }, 250);
+setInterval(() => { const a = ST.ap_info; if (tab === 'system' && a && (a.closes_s >= 0 || a.opens_s >= 0)) apRender(); }, 1000);   // Countdown
 </script>
 </body>
 </html>

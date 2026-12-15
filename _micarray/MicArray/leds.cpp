@@ -4,6 +4,7 @@
 #include "pins.h"
 #include "shared.h"
 #include "settings.h"
+#include "audio.h"
 #include <math.h>
 
 static Adafruit_NeoPixel strip(LED_COUNT, PIN_LED_DATA, NEO_GRB + NEO_KHZ800);
@@ -48,8 +49,9 @@ static void ledTask(void*) {
   for (;;) {
     uint32_t now = millis();
     float dt = (now - last) / (float)CAL_FADE_MS; last = now;
-    // nach der Kalibrierung weich vom Pulsieren ins Dauerlicht überblenden
-    if (G.calibrated) blend = blend + dt > 1.0f ? 1.0f : blend + dt;
+    // REC pulsiert nur, solange die Aufnahme wirklich auf einen Klatscher wartet (Klatsch-Kalibrierung an, noch nicht
+    // kalibriert, oder „Neu kalibrieren“). Danach weich ins Dauerlicht – mit Kalibrierung aus gleich Dauerlicht.
+    if (!(G.recording && audioCalibrationArmed())) blend = blend + dt > 1.0f ? 1.0f : blend + dt;
     else blend = 0;
     if (enabled && xSemaphoreTake(ledMutex, pdMS_TO_TICKS(20))) {
       float br = S.led / 255.0f;

@@ -37,11 +37,47 @@
     if (Date.now() < d.bootAt) return;                 // startet noch
     if (line === 'BOOTLOADER') { window.__toRom(); return; }
     const tag = line.startsWith('@') ? line.slice(1).split(' ')[0] : null;
+    if (tag && DYN[tag]) {                             // Antworten, die vom Zustand abhängen (ab Firmware 2.5)
+      const out = DYN[tag](line.slice(tag.length + 2), d);
+      setTimeout(() => push('@' + tag + ' ' + JSON.stringify(out) + '\n'), 20);
+      return;
+    }
     const r = tag && P.replies[tag];
     if (tag === 'info') setTimeout(() => push('@info ' + JSON.stringify({ ...P.replies.info, device: d.device, fw: d.fw, elf: d.elf }) + '\n'), 30);
-    else if (tag === 'status') setTimeout(() => push('@status ' + JSON.stringify({ ...r, device: d.device, fw: d.fw }) + '\n'), 30);
+    else if (tag === 'status') setTimeout(() => push('@status ' + JSON.stringify({ ...r, device: d.device, fw: d.fw,
+        ...(P.clips ? { clips: { ready: true, busy: false, rec_s: 0, n: window.__clipList.length, free_kb: 8000 } } : {}) }) + '\n'), 30);
     else if (r) setTimeout(() => push('@' + tag + ' ' + JSON.stringify(r) + '\n'), 30);
   }
+  // ---------- ab 2.5: Pegel 4×/s mit Richtung, Kurzaufnahmen ----------
+  // P.lvl: {rms:[4 Werte], dir:{deg,conf}|null} – ohne P.lvl antwortet das Gerät wie ältere Firmware ("unbekannt").
+  // window.__dir überschreibt die Richtung zur Laufzeit. P.clips: {name: Base64 der .ima-Datei}.
+  window.__lvlN = 0; window.__dir = undefined;
+  window.__clipList = P.clips ? Object.keys(P.clips).map((name, i) => ({ name, bytes: atob(P.clips[name]).length, secs: 1.0, time: 1765800000 + i * 60 })).reverse() : [];
+  const clipBytes = {};
+  const DYN = {
+    lvl(arg, d) {
+      window.__lvlN++;
+      if (!P.lvl) return { ok: false, error: 'unbekannt' };
+      const j = () => Math.random() * 2 - 1;
+      return { ok: true, seq: window.__lvlN, level: Math.max(...P.lvl.rms) + j(), mics: P.lvl.rms.map(v => ({ rms: v + j(), peak: v + 9 + j(), clip: 0 })),
+               dir: window.__dir !== undefined ? window.__dir : P.lvl.dir };
+    },
+    clips() {
+      if (!P.clips) return { ok: false, error: 'unbekannt' };
+      return { ready: true, busy: false, kind: '', rec_s: 0, max_s: 30, back_s: 15, total_kb: 9216, free_kb: 8000, reserve_kb: 768, current: '', clips: window.__clipList };
+    },
+    clipget(arg) {
+      const [name, off, len] = arg.split(' '); window.__clipgets = (window.__clipgets || 0) + 1;
+      if (!P.clips || !P.clips[name]) return { ok: false, error: 'nicht gefunden' };
+      const b = clipBytes[name] = clipBytes[name] || atob(P.clips[name]);
+      const part = b.slice(+off, +off + Math.min(2048, +len));
+      return { ok: true, f: name, off: +off, n: part.length, total: b.length, b64: btoa(part) };
+    },
+    clipdel(arg) {
+      const i = window.__clipList.findIndex(c => c.name === arg); if (i < 0) return { ok: false, error: 'Löschen fehlgeschlagen' };
+      window.__clipList.splice(i, 1); return { ok: true };
+    },
+  };
   window.__picks = 0;
   const ev = new EventTarget();
 

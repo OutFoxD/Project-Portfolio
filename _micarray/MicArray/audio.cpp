@@ -57,6 +57,10 @@ static const int micBus[NUM_CH]  = MIC_BUS;
 static const int micSlot[NUM_CH] = MIC_SLOT;
 static TaskHandle_t captureHandle = nullptr;
 static volatile bool running = false;
+// Lesen und Löschen der I2S-Kanäle nie gleichzeitig: audioStop() wartet, bis der Audio-Task mit dem Lesen fertig ist.
+// (Früher reichten 30 ms Warten – hängt der Task aber länger, z. B. weil der Flash gerade gelöscht wird und der Cache
+// steht, hätte er danach aus einem schon gelöschten Kanal gelesen.)
+static SemaphoreHandle_t chanMx = nullptr;
 static volatile float levelDb = -120.0f;
 
 // ---------- Diagnose ----------
@@ -140,6 +144,7 @@ static float pendGainDb[NUM_CH];
 static volatile uint64_t calAppliedFrame = 0;
 
 void audioArmCalibration(bool on) { calArmed = on; }
+bool audioCalibrationArmed() { return calArmed; }
 uint64_t audioCalAppliedFrame() { return calAppliedFrame; }
 
 void audioSetCalibration(int offset, const float trimDb[NUM_CH]) {
@@ -178,6 +183,55 @@ static bool allocBuffers() {
   }
   if (!rawOk) dlog("# Audio: kein Speicher für die Klatsch-Erkennung – Aufnahme läuft ohne Kalibrierung\n");
   return true;
+}
+
+// ---- Lokalisierung ----
+// Je Fenster (~250 ms): für jedes Paar die Verschiebung mit der größten Korrelation (mit Parabel zwischen den Samples),
+// dann die Richtung, deren Laufzeitunterschiede am besten zu allen 6 Paaren passen (ebene Welle, Draufsicht).
+static constexpr int DOA_L = 6, DOA_H = 2 * DOA_L + 1;        // Diagonale 10 cm = 4,7 Samples bei 16 kHz
+static float doaHist[NUM_CH][DOA_H], doaPrev[NUM_CH], doaXc[6][DOA_H];
+static double doaE[NUM_CH];
+static int doaPos = 0;
+static const uint8_t DPA[6] = {0, 0, 0, 1, 1, 2}, DPB[6] = {1, 2, 3, 2, 3, 3};
+static void doaFinish(AudioDiag& d, float noiseFloorDb) {
+  d.doaValid = false; d.doaDeg = 0; d.doaConf = 0;
+  float lvl = -120;
+  for (int c = 0; c < NUM_CH; c++) if (d.rmsDb[c] > lvl) lvl = d.rmsDb[c];
+  float lag[6], w[6], wsum = 0;
+  for (int k = 0; k < 6; k++) {
+    int bi = 0;
+    for (int i = 1; i < DOA_H; i++) if (doaXc[k][i] > doaXc[k][bi]) bi = i;
+    float frac = 0;
+    if (bi > 0 && bi < DOA_H - 1) {
+      float y0 = doaXc[k][bi - 1], y1 = doaXc[k][bi], y2 = doaXc[k][bi + 1], den = y0 - 2 * y1 + y2;
+      if (den < 0) frac = 0.5f * (y0 - y2) / den;
+    }
+    lag[k] = bi - DOA_L + frac;
+    double en = sqrt(doaE[DPA[k]] * doaE[DPB[k]]);
+    w[k] = en > 0 ? (float)(doaXc[k][bi] / en) : 0;
+    if (w[k] < 0) w[k] = 0;
+    wsum += w[k];
+    d.doaLagSmp[k] = lag[k];
+  }
+  memset(doaXc, 0, sizeof(doaXc)); memset(doaE, 0, sizeof(doaE));
+  if (lvl < noiseFloorDb + DOA_MIN_SNR_DB || wsum <= 0) return;
+  static const float ANG[NUM_CH] = MIC_ANGLES_DEG;
+  float px[NUM_CH], py[NUM_CH];
+  for (int c = 0; c < NUM_CH; c++) { px[c] = MIC_RADIUS_M * cosf(ANG[c] * (float)M_PI / 180); py[c] = MIC_RADIUS_M * sinf(ANG[c] * (float)M_PI / 180); }
+  const float k2s = SAMPLE_RATE / 343.0f;
+  float best = 1e30f; int bestDeg = 0;
+  for (int deg = 0; deg < 360; deg++) {
+    float ux = cosf(deg * (float)M_PI / 180), uy = sinf(deg * (float)M_PI / 180), err = 0;
+    for (int k = 0; k < 6; k++) {                       // Mic näher an der Quelle hört früher: Versatz = -(pB - pA)·u / c
+      float model = -((px[DPB[k]] - px[DPA[k]]) * ux + (py[DPB[k]] - py[DPA[k]]) * uy) * k2s;
+      float e = lag[k] - model; err += w[k] * e * e;
+    }
+    if (err < best) { best = err; bestDeg = deg; }
+  }
+  float rmsErr = sqrtf(best / wsum);                    // mittlere Abweichung in Samples
+  float conf = (wsum / 6) * expf(-rmsErr * rmsErr / 0.5f);
+  d.doaDeg = (float)bestDeg; d.doaConf = conf;
+  d.doaValid = conf >= DOA_MIN_CONF;
 }
 
 static void captureTask(void*) {
@@ -222,8 +276,10 @@ static void captureTask(void*) {
 
   for (;;) {
     if (!running) { settle = 0; vTaskDelay(pdMS_TO_TICKS(20)); continue; }
+    xSemaphoreTake(chanMx, portMAX_DELAY);
+    if (!running || !rx0 || !rx1) { xSemaphoreGive(chanMx); continue; }   // inzwischen gestoppt
     size_t r0 = 0, r1 = 0;
-    if (i2s_channel_read(rx0, b0, bytes, &r0, 200) != ESP_OK || r0 < bytes) { busFails[0]++; wFail[0]++; continue; }
+    if (i2s_channel_read(rx0, b0, bytes, &r0, 200) != ESP_OK || r0 < bytes) { xSemaphoreGive(chanMx); busFails[0]++; wFail[0]++; continue; }
     busReads[0]++;
     // I2S1 läuft als Slave am Takt von I2S0 (Drahtbrücken GPIO4↔15, GPIO5↔16). Kommt kein Takt an, geht es
     // mit Nullen für Mic 2/4 weiter: Mic 1/3 werden trotzdem aufgenommen, und die Diagnose zeigt den Fehler.
@@ -231,6 +287,7 @@ static void captureTask(void*) {
       if (r1 < bytes) memset((uint8_t*)b1 + r1, 0, bytes - r1);
       busFails[1]++; wFail[1]++; bus1Ok = false;
     } else { busReads[1]++; bus1Ok = true; }
+    xSemaphoreGive(chanMx);                       // ab hier nur noch die eigenen Puffer
     if (!ovfArmed && ++settle >= 2 * I2S_DMA_BLOCKS) ovfArmed = true;   // Rückstand vom Start ist abgearbeitet
 
     if (calPending) {                  // neue Kalibrierung ab diesem Block
@@ -271,6 +328,22 @@ static void captureTask(void*) {
     }
     gLog.push(out, N);
 
+    // ---- Lokalisierung: Kreuzkorrelation der 6 Paare über ±DOA_L Samples, auf den abgeglichenen Daten ----
+    for (size_t i = 0; i < N; i++) {
+      for (int c = 0; c < NUM_CH; c++) {
+        float x = out[i * NUM_CH + c];
+        doaHist[c][doaPos] = x - 0.95f * doaPrev[c];        // Vorverzerrung: hebt Höhen an, die Spitze wird schärfer
+        doaPrev[c] = x;
+      }
+      int ctr = (doaPos + DOA_H - DOA_L) % DOA_H;            // Mitte: DOA_L Samples zurück
+      for (int k = 0; k < 6; k++) {
+        float av = doaHist[PA[k]][ctr];
+        for (int l = -DOA_L; l <= DOA_L; l++) doaXc[k][l + DOA_L] += av * doaHist[PB[k]][(ctr + l + DOA_H) % DOA_H];
+      }
+      for (int c = 0; c < NUM_CH; c++) doaE[c] += doaHist[c][ctr] * doaHist[c][ctr];
+      doaPos = (doaPos + 1) % DOA_H;
+    }
+
     // ---- Diagnose: Fenster abschließen und veröffentlichen ----
     for (int c = 0; c < NUM_CH; c++) { wSq[c] += bSq[c]; wRaw[c] += bRaw[c]; }
     for (int k = 0; k < 6; k++) wXY[k] += bXY[k];
@@ -291,6 +364,7 @@ static void captureTask(void*) {
         d.corr[k] = den > 0 ? (float)(wXY[k] / den) : 0.0f;
       }
       d.winFails[0] = wFail[0]; d.winFails[1] = wFail[1];
+      doaFinish(d, noiseFloor);
       portENTER_CRITICAL(&diagMux); diagSnap = d; portEXIT_CRITICAL(&diagMux);
       wReset();
     }
@@ -334,6 +408,7 @@ bool audioBegin(const char** why) {
   static const char* dummy;
   if (!why) why = &dummy;
   *why = "";
+  if (!chanMx && !(chanMx = xSemaphoreCreateMutex())) { *why = "kein Speicher"; return false; }
   if (!gLog.ready() && !gLog.begin((uint32_t)SAMPLE_RATE * AUDIO_LOG_SECONDS)) {
     *why = "kein PSRAM für den Audiopuffer (IDE: OPI PSRAM)"; return false;
   }
@@ -359,9 +434,11 @@ bool audioBegin(const char** why) {
 void audioStop() {
   running = false;
   ovfArmed = false;
-  delay(30);
+  // laufendes Lesen abwarten: höchstens 2 × 200 ms Zeitlimit von i2s_channel_read, plus Luft
+  bool locked = chanMx && xSemaphoreTake(chanMx, pdMS_TO_TICKS(1000)) == pdTRUE;
   if (rx0) { i2s_channel_disable(rx0); i2s_del_channel(rx0); rx0 = nullptr; }
   if (rx1) { i2s_channel_disable(rx1); i2s_del_channel(rx1); rx1 = nullptr; }
+  if (locked) xSemaphoreGive(chanMx);
 }
 
 float audioLevelDbfs() { return levelDb; }

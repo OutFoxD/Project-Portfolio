@@ -12,6 +12,7 @@ SharedState G;
 void wsLinkReconfigure(uint8_t) {}
 const char* deviceId() { return "MicArray-3F2A"; }
 float audioLevelDbfs() { return -50; }
+bool audioCalibrationArmed() { return false; }
 uint32_t storageFreeMb() { return 1; } uint32_t storageTotalMb() { return 2; } const char* storageOpenFile() { return ""; }
 void requestRestart(const char*) {} void requestRecording(bool, const char*) {} void requestSleep(const char*) {}
 void requestSetupMode(bool, const char*) {} void requestRecalibration(const char*) {} void noteActivity() {}

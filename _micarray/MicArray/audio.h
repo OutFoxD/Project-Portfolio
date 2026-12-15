@@ -43,11 +43,17 @@ struct AudioDiag {
   uint32_t reads[2], fails[2];   // je Bus seit dem Start: Blöcke gelesen / Zeitüberschreitungen
   uint32_t overruns[2];       // je Bus seit dem Start: DMA-Blöcke verloren, weil der Audio-Task zu spät las
   bool     running;
+  // Lokalisierung: Richtung der Schallquelle in diesem Fenster (auf den abgeglichenen Daten, wie sie aufgenommen werden)
+  bool     doaValid;          // nur wenn deutlich über dem Grundrauschen und die 6 Paare zusammenpassen
+  float    doaDeg;            // 0..360, gleiche Winkel wie MIC_ANGLES_DEG (Draufsicht)
+  float    doaConf;           // 0..1
+  float    doaLagSmp[6];      // gemessener Versatz je Paar 1-2, 1-3, 1-4, 2-3, 2-4, 3-4 (Samples, + = zweites Mic später)
 };
 bool audioDiag(AudioDiag* d);     // false, solange noch keine Messung vorliegt
 
 // Klatsch-Kalibrierung
 void audioArmCalibration(bool on);        // auf Klatscher warten
+bool audioCalibrationArmed();             // wartet gerade auf einen Klatscher
 // Versatz von I2S1 (Mic 2/4) gegenüber I2S0 (Mic 1/3) in Samples (+ = I2S1 kommt später)
 // und Pegelabgleich je Mic in dB
 void audioSetCalibration(int offset, const float trimDb[NUM_CH]);

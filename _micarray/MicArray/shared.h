@@ -18,6 +18,10 @@ struct SharedState {
   volatile bool     setupMode   = false;  // Einrichtungs-WLAN soll offen sein (Hauptschleife entscheidet)
   volatile bool     apUp        = false;  // Einrichtungs-WLAN ist wirklich offen (WLAN-Task; blaue LED blinkt)
   volatile uint8_t  apClients   = 0;      // Handys/Rechner im Einrichtungs-WLAN
+  volatile uint8_t  apWhy       = 0;      // warum offen: 0 zu, 1 kein WLAN eingetragen, 2 von Hand, 3 nach dem Einschalten,
+                                          //   4 gespeichertes WLAN fehlt, 5 wird noch benutzt
+  volatile int32_t  apClosesS   = -1;     // schließt voraussichtlich in … s (-1: nicht nach Zeit)
+  volatile int32_t  apOpensS    = -1;     // zu: öffnet sich von selbst in … s (-1: nicht absehbar)
   volatile bool     wifiUp      = false;  // mit dem WLAN verbunden (blaue LED an)
   volatile bool     wifiSearching = false; // gespeichertes WLAN eingetragen, aber nicht verbunden (blaue LED blitzt)
   volatile float    chipTempC   = NAN;    // Chip-Temperatur (NAN = nicht messbar)

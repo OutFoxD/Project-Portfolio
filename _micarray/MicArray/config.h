@@ -6,7 +6,7 @@
 //  übernommen und lassen sich danach im Web-Interface ändern (gespeichert im Flash).
 // =====================================================================
 
-#define FW_VERSION         "2.4.4"
+#define FW_VERSION         "2.5.0"
 #define DEVICE_NAME        "MicArray"        // Gerätekennung = DEVICE_NAME + 4 Stellen der MAC
 
 // ---------- Voreinstellungen (im Web-Interface änderbar) ----------
@@ -43,6 +43,7 @@
 #define STACK_CALIB        4096
 #define STACK_BLE          6144
 #define STACK_STORAGE      6144
+#define STACK_CLIPS        6144       // schreibt in den Flash: Stack muss im internen Speicher liegen
 #define STACK_LOOP         8192       // Arduino-Voreinstellung für loop() (nur für die Anzeige)
 
 // ---------- Audio ----------
@@ -67,6 +68,9 @@
 // So misst jeder I2S-Block eine Diagonale. Die Kanäle im Audio sind trotzdem Mic 1, 2, 3, 4.
 #define MIC_ANGLES_DEG     {45.0f, 135.0f, 225.0f, 315.0f}
 #define MIC_RADIUS_M       0.050f
+// Lokalisierung (Richtung der Schallquelle, Draufsicht, Winkel wie MIC_ANGLES_DEG)
+#define DOA_MIN_SNR_DB     8.0f       // erst so viel über dem Grundrauschen wird eine Richtung gemeldet
+#define DOA_MIN_CONF       0.30f      // Übereinstimmung der 6 Mic-Paare (0..1), darunter keine Richtung
 #define MIC_BUS            {0, 1, 0, 1}   // I2S-Block je Mic
 #define MIC_SLOT           {0, 0, 1, 1}   // 0 = linker Kanal (L/R=GND), 1 = rechter (L/R=3V3)
 
@@ -101,6 +105,13 @@
 #define BTN_HOLD_MS        3000       // so lange halten = Einrichtungs-WLAN
 #define BTN_STUCK_MS       20000      // länger: gilt als hängend und wird ignoriert, bis losgelassen
 #define TOUCH_FALSE_WAKES  3          // so oft in Folge per Touch geweckt ohne Finger -> Touch weckt nicht mehr
+
+// ---------- Kurzaufnahmen im internen Flash (siehe clips.h) ----------
+#define CLIP_MAX_S            30      // Start/Stopp endet spätestens nach so vielen Sekunden
+#define CLIP_BACK_S           15      // "letzte Sekunden sichern"
+#define CLIP_MAX_COUNT        24      // mehr Clips: die ältesten werden gelöscht
+#define CLIP_FLASH_RESERVE_KB 768     // so viel bleibt im Flash-Dateisystem immer frei
+#define CLIP_PSRAM_RESERVE_KB 512     // ohne so viel freien PSRAM keine Kurzaufnahmen (sie brauchen 10 kB)
 
 // ---------- Chip-Temperatur ----------
 #define TEMP_WARN_C        75         // darüber: Hinweis in der Diagnose

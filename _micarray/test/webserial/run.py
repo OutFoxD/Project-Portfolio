@@ -41,7 +41,7 @@ def real_ewt():
         REAL_EWT = (os.path.join(d, "package", "dist", "web"), meta["version"])
     return REAL_EWT
 
-async def scenario(b, name, fake, steps, expect, ua=None, mobile=False, real=False, init=None):
+async def scenario(b, name, fake, steps, expect, ua=None, mobile=False, real=False, init=None, files=None):
     fake = dict(fake)
     fake["replies"] = {"info": info, "status": status, "settings": settings, "set": {"ok": True, "restart": False}, **fake.get("replies", {})}
     if "diag" in fake: fake["replies"]["diag"] = fake.pop("diag")
@@ -56,6 +56,9 @@ async def scenario(b, name, fake, steps, expect, ua=None, mobile=False, real=Fal
     else:
         await ctx.route("https://unpkg.com/**", lambda r: r.fulfill(path=os.path.join(HERE, "fake_ewt.js"), content_type="text/javascript"))
     if init: await ctx.add_init_script(init)
+    for pat, body in (files or {}).items():       # zusätzliche Dateien nur für dieses Szenario (z. B. versions.json)
+        await ctx.route(pat, lambda r, *_, body=body: r.fulfill(status=200, content_type="application/json", body=body,
+                                                            headers={"Access-Control-Allow-Origin": "*"}))
     await ctx.add_init_script("window.__FAKE=" + json.dumps(fake) + ";")
     if fake.get("ids"): await ctx.add_init_script(path=os.path.join(HERE, "fake_port.js"))
     pg = await ctx.new_page(); errs = []
@@ -225,6 +228,146 @@ async def main():
                        (r["log"].count("open main") <= 3, f"Port {r['log'].count('open main')}x geöffnet – zu und wieder auf statt weiter fragen")])
         await scenario(b, "iphone_ohne_usb", {}, [], lambda r: [("iPhone" in r["serHint"], "kein Hinweis fürs iPhone"), (r["serDisabled"], "Knopf nicht gesperrt")],
             ua=IPHONE_UA, mobile=True, init="delete Navigator.prototype.serial; delete Navigator.prototype.usb;")
+        # ---------- ab Firmware 2.5: Pegel 4×/s, Lokalisierung, Kurzaufnahmen, Einrichtungs-WLAN, Gerätemenü ----------
+        import random, math, base64, re
+        sys.path.insert(0, os.path.join(HERE, "..", "hostsim")); import ima
+        rnd = random.Random(7)
+        sig = [[int(6000 * math.sin(2 * math.pi * (250 + 130 * c) * i / 16000) + rnd.randint(-400, 400)) for i in range(16000)] for c in range(4)]
+        clip = ima.encode(sig); _, nfr, ref = ima.decode(clip)          # Bezug: unabhängiger Dekoder in Python
+        chk = sum(ref[c][i] * ((i % 97) + 1) * (c + 1) for c in range(4) for i in range(nfr))
+        v25 = {"ids": ESP, "fw": "2.5.0", "elf": "c0ffee123", "granted": True, "diag": diag_blocked,
+               "lvl": {"rms": [-40, -42, -38, -45], "dir": {"deg": 120, "conf": 0.9}},
+               "clips": {"clip_0001.ima": base64.b64encode(clip).decode(), "clip_0002.ima": base64.b64encode(clip[:60 + 2 * 2048]).decode()}}
+        mid = lambda js: ("js", "window.__mid = Object.assign(window.__mid || {}, " + js + ")")
+        await scenario(b, "diagnose_pegel_4x_pro_sekunde", v25,
+            [("wait", 1200), mid("{ n0: window.__lvlN, d0: window.__log.filter(l => l.includes('@diag')).length }"), ("click", "nav button[data-t=diag]"), ("wait", 2000),
+             mid("{ n1: window.__lvlN, d1: window.__log.filter(l => l.includes('@diag')).length, lv: document.querySelector('#mics .mic[data-n=\"3\"] .lv').innerText, rate: document.querySelector('#micRate').innerText }"),
+             ("click", "nav button[data-t=status]"), ("wait", 400), mid("{ n2: window.__lvlN }"), ("wait", 1500), mid("{ n3: window.__lvlN }")],
+            lambda r: [(r["mid"]["n0"] == 0, f"Pegel schon vor der Diagnose abgefragt ({r['mid']['n0']}x)"),
+                       (6 <= r["mid"]["n1"] - r["mid"]["n0"] <= 10, f"{r['mid']['n1'] - r['mid']['n0']} Pegel in 2 s statt ~8"),
+                       (r["mid"]["d1"] - r["mid"]["d0"] <= 2, f"ganze Diagnose {r['mid']['d1'] - r['mid']['d0']}x in 2 s – sollte nur alle 2 s kommen"),
+                       ("-38" in r["mid"]["lv"] or "-37" in r["mid"]["lv"] or "-39" in r["mid"]["lv"], "Mic 3 zeigt nicht den schnellen Pegel: " + r["mid"]["lv"]),
+                       ("4×" in r["mid"]["rate"], "kein Hinweis auf 4×/s"), (r["mid"]["n3"] == r["mid"]["n2"], "Pegel werden nach dem Verlassen der Diagnose weiter abgefragt")])
+        await scenario(b, "alte_firmware_ohne_neue_teile", dict(v25, fw="2.4.4", lvl=None, clips=None),
+            [("wait", 1200), ("click", "nav button[data-t=diag]"), ("wait", 1500), ("click", "nav button[data-t=system]"), ("wait", 300),
+             mid("{ n: window.__lvlN, loc: !document.querySelector('nav button[data-t=loc]').classList.contains('hide'), clip: !document.querySelector('#clipCard').classList.contains('hide'), ap: document.querySelector('#apState').innerText }")],
+            lambda r: [(r["mid"]["n"] == 0, f"@lvl an Firmware 2.4.4 geschickt ({r['mid']['n']}x)"), (not r["mid"]["loc"], "Reiter Lokalisierung bei 2.4.4"),
+                       (not r["mid"]["clip"], "Kurzaufnahmen bei 2.4.4"), (r["mid"]["ap"] in ("Offen", "Geschlossen"), "Einrichtungs-WLAN ohne Zustand: " + r["mid"]["ap"])])
+        await scenario(b, "lokalisierung_zeigt_richtung", dict(v25, transport="usb"),
+            [("wait", 1500), ("click", "nav button[data-t=loc]"), ("wait", 1800), mid("{ a: window.__locShown, t1: document.querySelector('#locTxt').innerText }"),
+             ("js", "window.__dir = null"), ("wait", 2800), mid("{ b: window.__locShown, t2: document.querySelector('#locTxt').innerText }"),
+             ("js", "window.__dir = {deg: 300, conf: 0.8}"), ("wait", 1800), mid("{ c: window.__locShown }"),
+             ("click", "nav button[data-t=status]"), ("wait", 300), mid("{ n0: window.__lvlN }"), ("wait", 1200), mid("{ n1: window.__lvlN }")],
+            lambda r: [(r["mid"]["a"] is not None and abs(r["mid"]["a"] - 120) < 8, f"Strahl bei {r['mid']['a']} statt 120°"),
+                       ("120°" in r["mid"]["t1"] and "Mic 2" in r["mid"]["t1"], "Text: " + r["mid"]["t1"]),
+                       (r["mid"]["b"] is None, f"Strahl bleibt ohne Richtung stehen ({r['mid']['b']})"), ("Kein klares" in r["mid"]["t2"], "Text ohne Richtung: " + r["mid"]["t2"]),
+                       (r["mid"]["c"] is not None and min(abs(r["mid"]["c"] - 300), 360 - abs(r["mid"]["c"] - 300)) < 8, f"Strahl dreht nicht auf 300° ({r['mid']['c']})"),
+                       (r["mid"]["n1"] == r["mid"]["n0"], "Pegel werden nach dem Verlassen weiter abgefragt")], **A)
+        clipinit = ("window.__blobs = []; const _o = URL.createObjectURL; URL.createObjectURL = b => (window.__blobs.push(b), _o.call(URL, b)); "
+                    "window.__confirms = []; window.confirm = m => (window.__confirms.push(m), true); HTMLMediaElement.prototype.play = () => Promise.resolve();")
+        wavjs = ("async () => { const b = window.__blobs.filter(x => x.size > 100000).pop(); if (!b) { window.__mid = {err: 'kein Download'}; return; } "
+                 "const v = new DataView(await b.arrayBuffer()); const ch = v.getUint16(22, true), n = v.getUint32(40, true) / (2 * ch); let s = 0; "
+                 "for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) s += v.getInt16(44 + (i * ch + c) * 2, true) * ((i % 97) + 1) * (c + 1); "
+                 "window.__mid = { ch, rate: v.getUint32(24, true), n, s, gets: window.__clipgets, list: document.querySelector('#clipList').innerText, info: document.querySelector('#clipInfo').innerText }; }")
+        for nm, extra in (("kurzaufnahme_laden_abspielen_loeschen", {}), ("handy_kurzaufnahme_laden", {"transport": "usb"})):
+            await scenario(b, nm, dict(v25, **extra),
+                [("wait", 1500), ("click", '[data-cdl="clip_0001.ima"]'), ("wait", 2500), ("js", wavjs),
+                 ("click", '[data-cplay="clip_0001.ima"]'), ("wait", 500), mid("{ play: !document.querySelector('#clipPlay').classList.contains('hide'), now: document.querySelector('#clipNow').innerText, gets2: window.__clipgets }"),
+                 ("click", '[data-cplay="clip_0002.ima"]'), ("wait", 900), mid("{ now2: document.querySelector('#clipNow').innerText }"),
+                 ("click", '[data-cdel="clip_0001.ima"]'), ("wait", 1500), mid("{ list2: document.querySelector('#clipList').innerText }")],
+                lambda r: [(not r["mid"].get("err"), r["mid"].get("err", "")), (r["mid"].get("ch") == 4 and r["mid"].get("rate") == 16000, f"WAV: {r['mid'].get('ch')} Kanäle, {r['mid'].get('rate')} Hz"),
+                           (r["mid"].get("n") == nfr, f"{r['mid'].get('n')} Frames statt {nfr}"), (r["mid"].get("s") == chk, "Samples weichen vom Python-Dekoder ab"),
+                           (r["mid"].get("gets") == -(-len(clip) // 2048), f"{r['mid'].get('gets')} Stücke geladen statt {-(-len(clip) // 2048)}"),
+                           ("clip_0001" in r["mid"].get("list", "") and "1,0 s" in r["mid"].get("list", ""), "Liste: " + r["mid"].get("list", "")),
+                           ("2 Aufnahmen" in r["mid"].get("info", "") and "768 kB bleiben immer frei" in r["mid"].get("info", ""), "Info: " + r["mid"].get("info", "")),
+                           (r["mid"].get("play") and "clip_0001" in r["mid"].get("now", ""), "Abspielen zeigt nichts"),
+                           (r["mid"].get("gets2") == r["mid"].get("gets"), "zum Abspielen nochmal geladen statt aus dem Speicher"),
+                           ("clip_0002" in r["mid"].get("now2", ""), "abgeschnittene Aufnahme nicht abspielbar"),
+                           (len(r["confirms"]) == 1 and "clip_0001" not in r["mid"].get("list2", "") and "clip_0002" in r["mid"].get("list2", ""), "Löschen: " + r["mid"].get("list2", ""))],
+                init=clipinit, **(A if extra else {}))
+        apst = lambda **k: dict(status, setup=k.pop("setup"), ap="MicArray-3F2A", wifi=dict(status["wifi"], ssid="Heim"), **k)
+        apjs = mid("{ st: document.querySelector('#apState').innerText, sub: document.querySelector('#apSub').innerText, sw: document.querySelector('#apSw').checked, "
+                   "code: document.querySelector('#apCode').innerText, qr: !!document.querySelector('#apQr svg'), det: document.querySelector('#apCard details').open }")
+        await scenario(b, "einrichtungs_wlan_offen_countdown", dict(v25, transport="usb", replies={"status": apst(setup=True, ap_info={"why": 3, "clients": 0, "closes_s": 283, "opens_s": -1})}),
+            [("wait", 1200), ("click", "nav button[data-t=system]"), ("wait", 1300), apjs, ("click", "#apSw"), ("wait", 600)],
+            lambda r: [(r["mid"]["st"] == "Offen" and r["mid"]["sw"], f"Zustand: {r['mid']['st']} / Schalter {r['mid']['sw']}"),
+                       ("nach dem Einschalten" in r["mid"]["sub"] and re.search(r"schließt in 4:[34]\d", r["mid"]["sub"]), "Zeile: " + r["mid"]["sub"]),
+                       (r["mid"]["code"] == "41815528" and r["mid"]["qr"], "Code/QR fehlen"), (not r["mid"]["det"], "Erklärung nicht eingeklappt"),
+                       (any("@cmd setup_off" in l for l in r["log"]), "Schalter schickt kein setup_off")], **A)
+        await scenario(b, "einrichtungs_wlan_zu_oeffnet_bald", dict(v25, replies={"status": apst(setup=False, ap_info={"why": 0, "clients": 0, "closes_s": -1, "opens_s": 42})}),
+            [("wait", 1200), ("click", "nav button[data-t=system]"), ("wait", 1300), apjs, ("click", "#apSw"), ("wait", 600)],
+            lambda r: [(r["mid"]["st"] == "Geschlossen" and not r["mid"]["sw"], f"Zustand: {r['mid']['st']}"),
+                       (re.search(r"öffnet sich in 0:[34]\d", r["mid"]["sub"]) and "Heim" in r["mid"]["sub"], "Zeile: " + r["mid"]["sub"]),
+                       (any("@cmd setup_on" in l for l in r["log"]), "Schalter schickt kein setup_on")])
+        devjs = mid("{ btn: document.querySelector('#devBtn').innerText, dot: document.querySelector('#devDot').className }")
+        menujs = mid("{ menu: document.querySelector('#devMenu').innerText }")
+        await scenario(b, "geraete_knopf_details", v25, [("wait", 1500), devjs, ("click", "#devBtn"), ("wait", 300), menujs],
+            lambda r: [("ESP-USB" in r["mid"]["btn"] and "2.5.0" in r["mid"]["btn"], "Knopf: " + r["mid"]["btn"]), ("ok" in r["mid"]["dot"], "Punkt nicht grün"),
+                       (all(x in r["mid"]["menu"] for x in ("303A:1001", "Firmware", "c0ffee123", "COM3", "Letzte Antwort")), "Menü: " + r["mid"]["menu"])])
+        await scenario(b, "handy_geraete_knopf_details", dict(v25, transport="usb", ids=COM, fw="2.4.4"), [("wait", 1500), devjs, ("click", "#devBtn"), ("wait", 300), menujs],
+            lambda r: [("COM" in r["mid"]["btn"] and "2.4.4" in r["mid"]["btn"], "Knopf: " + r["mid"]["btn"]),
+                       ("1A86:55D3" in r["mid"]["menu"] and "USB-Gerät" in r["mid"]["menu"] and "COM3" not in r["mid"]["menu"], "Menü: " + r["mid"]["menu"])], **A)
+        # ---------- Versionsauswahl und Changelog (firmware/versions.json, gebaut von tools/fw_archive.py) ----------
+        sys.path.insert(0, os.path.join(FW, "tools")); import fw_archive
+        clog = fw_archive.changelog()
+        vjson = json.dumps({"latest": "2.5.0", "changelog": clog, "versions": [
+            {"version": "2.5.0", "build": "abc1234", "date": "2026-12-15", "elf": "aaa111bbb", "size": 4096,
+             "manifest": "firmware/v/2.5.0/manifest.json?v=abc1234", "bin": "firmware/v/2.5.0/MicArray.ino.bin?v=abc1234"},
+            {"version": "2.4.4", "build": "076d68f", "date": "2026-12-11", "elf": "c4d786795", "size": 4096,
+             "manifest": "firmware/v/2.4.4/manifest.json?v=076d68f", "bin": "firmware/v/2.4.4/MicArray.ino.bin?v=076d68f"}]})
+        await scenario(b, "versionsauswahl_aeltere_installieren", {"ids": ESP, "fw": "2.5.0", "elf": "aaa111bbb", "newFw": "2.4.4", "newElf": "c4d786795"},
+            [("click", "#serBtn"), ("wait", 1200), mid("{ opts: [...document.querySelectorAll('#fwSel option')].map(o => o.text), log: document.querySelector('#fwLog').innerText, "
+                                                         "logHidden: document.querySelector('#fwLog').classList.contains('hide') }"),
+             ("js", "document.querySelector('#fwLog').open = true"), mid("{ log: document.querySelector('#fwLog').innerText }"),
+             ("select", "#fwSel", "1"), ("wait", 200), mid("{ old: document.querySelector('#fwOld').innerText, rows: document.querySelector('#fwRows').innerText }"),
+             ("click", "#instBtn"), ("wait", 4500)],
+            lambda r: [(len(r["mid"]["opts"]) == 2 and "neueste" in r["mid"]["opts"][0] and "15.12.2026" in r["mid"]["opts"][0], f"Auswahl: {r['mid']['opts']}"),
+                       (not r["mid"]["logHidden"] and "läuft jetzt" in r["mid"]["log"] and "Kurzaufnahmen" in r["mid"]["log"] and "2.4.3" in r["mid"]["log"], "Changelog: " + r["mid"]["log"][:200]),
+                       ("Älter als" in r["mid"]["old"], "keine Warnung bei älterer Version: " + r["mid"]["old"]), ("2.4.4 (076d68f)" in r["mid"]["rows"], "Zeile 'Hier zum Installieren': " + r["mid"]["rows"]),
+                       (any("EWT manifest firmware/v/2.4.4/manifest.json?v=076d68f" in l for l in r["log"]), "Installer bekam nicht das Manifest der gewählten Version"),
+                       ("✓" in r["check"], "nach dem Installieren nicht als gewählte Version geprüft: " + r["check"])],
+            files={"**/firmware/versions.json": vjson})
+        await scenario(b, "ohne_versionsliste_keine_auswahl", {"ids": ESP, "fw": "2.5.0", "elf": "aaa111bbb"}, [("click", "#serBtn"), ("wait", 1200),
+             mid("{ pick: !document.querySelector('#fwPick').classList.contains('hide') }")],
+            lambda r: [(not r["mid"]["pick"], "Auswahl ohne versions.json sichtbar")])
+        # Gerät (WLAN): Firmware aus dem Internet laden und hochladen; nach dem Neustart prüfen
+        binbody = bytes([0xE9]) + bytes(range(256)) * 15 + bytes(255)
+        for nm, fwv, after in (("geraeteseite_update_aus_dem_internet", "2.4.4", None), ("geraeteseite_update_geprueft", "2.5.0", "aaa111bbb")):
+            ctx = await b.new_context(viewport={"width": 412, "height": 915}, is_mobile=True, has_touch=True); pg = await ctx.new_page(); seen = []; errs = []
+            pg.on("pageerror", lambda e: errs.append(str(e)))
+            await ctx.add_init_script("window.confirm = () => true; window.__toasts = []; " +
+                                      (f"sessionStorage.setItem('micarray.ota', JSON.stringify({{fw: '2.5.0', elf: '{after}'}}));" if after else ""))
+            async def api(route, *_, fwv=fwv, after=after):
+                rq = route.request; path = rq.url.split("/", 3)[-1].split("?")[0]
+                seen.append((rq.method, path, rq.headers.get("x-micarray"), len(rq.post_data_buffer or b"")))
+                inf = dict(info, fw=fwv, elf=after or "c4d786795")
+                body = {"api/info": inf, "api/status": dict(status, fw=fwv), "api/settings": dict(settings, ble=0)}.get(path, {"ok": True, "msg": "ok"})
+                await route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+            await pg.route("**/api/**", api); await pg.route("**/update", api)
+            await pg.route("https://protofox.at/micarray/firmware/versions.json", lambda r: r.fulfill(status=200, content_type="application/json", body=vjson, headers={"Access-Control-Allow-Origin": "*"}))
+            await pg.route("https://protofox.at/micarray/firmware/v/**", lambda r: r.fulfill(status=200, content_type="application/octet-stream", body=binbody, headers={"Access-Control-Allow-Origin": "*"}))
+            await pg.goto(URL + "?http"); await pg.wait_for_timeout(900)
+            toast0 = await pg.evaluate("document.querySelector('#toast').innerText")
+            await pg.click("nav button[data-t=system]"); await pg.wait_for_timeout(900)
+            txt = await pg.evaluate("document.querySelector('#otaNetTxt').innerText + ' | ' + document.querySelector('#otaNetBtn').innerText")
+            problems = [f"Seitenfehler: {e}" for e in errs]
+            if after:
+                if "Update geprüft" not in toast0: problems.append("nach dem Neustart nicht geprüft: " + toast0)
+                if "aktuell" not in txt: problems.append("aktuelles Gerät: " + txt)
+            else:
+                if "Neue Firmware 2.5.0" not in txt or "2.5.0 installieren" not in txt: problems.append("Angebot: " + txt)
+                await pg.click("#otaNetBtn"); await pg.wait_for_timeout(1500)
+                ups = [x for x in seen if x[1] == "update"]
+                if not ups or ups[0][2] != "1" or ups[0][3] < len(binbody): problems.append(f"Upload: {ups}")
+                st = await pg.evaluate("sessionStorage.getItem('micarray.ota')")
+                if not st or "aaa111bbb" not in st: problems.append("Prüfung nach dem Neustart nicht vorgemerkt: " + str(st))
+            wide = await pg.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+            if wide > 0: problems.append(f"Seite breiter als das Handy ({wide} px)")
+            await pg.screenshot(path=os.path.join(tempfile.gettempdir(), f"webserial_{nm}.png"), full_page=True)
+            print(("ok    " if not problems else "FEHLER ") + nm)
+            for m in problems: print("       -", m)
+            if problems: fails.append(nm)
+            await ctx.close()
         # ---------- Seite auf dem Gerät (WLAN): ändernde Anfragen tragen X-MicArray (Schutz vor fremden Seiten) ----------
         ctx = await b.new_context(viewport={"width": 820, "height": 1400}); pg = await ctx.new_page(); seen = []; errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))

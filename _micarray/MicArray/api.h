@@ -19,6 +19,7 @@ size_t apiScan(char* out, size_t len);       // WLAN-Netze in der Nähe (dauert 
 // Selbsttest: Mics (Pegel, stumm/klemmt/übersteuert), I2S-Busse, BMI160, LEDs, Strom, System, Hinweise.
 // full = zusätzlich I2C-Bus absuchen (~30 ms). Braucht ~3 kB Puffer.
 size_t apiDiag(char* out, size_t len, bool full);
+size_t apiLevels(char* out, size_t len);      // Pegel je Mic (letzte ~250 ms) – für die Live-Anzeige
 // Dasselbe als lesbarer Text für jedes Terminal (Befehl DIAG)
 size_t apiDiagText(char* out, size_t len);
 void   urlDecode(char* s);                   // in place
