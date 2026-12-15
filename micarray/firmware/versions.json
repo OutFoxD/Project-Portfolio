@@ -1,0 +1,72 @@
+{
+ "latest": "2.5.0",
+ "versions": [
+  {
+   "version": "2.5.0",
+   "build": "9cde926",
+   "date": "2026-12-15",
+   "elf": "5a0aa522e",
+   "size": 1714320,
+   "manifest": "firmware/v/2.5.0/manifest.json?v=9cde926",
+   "bin": "firmware/v/2.5.0/MicArray.ino.bin?v=9cde926"
+  },
+  {
+   "version": "2.4.4",
+   "build": "076d68f",
+   "date": "2026-12-15",
+   "elf": "c4d786795",
+   "size": 1640480,
+   "manifest": "firmware/v/2.4.4/manifest.json?v=076d68f",
+   "bin": "firmware/v/2.4.4/MicArray.ino.bin?v=076d68f"
+  }
+ ],
+ "changelog": [
+  {
+   "version": "2.5.0",
+   "changes": [
+    "Kurzaufnahmen im Gerät, ohne SD-Karte: aufnehmen bis Stopp (höchstens 30 s) oder „Letzte 15 s sichern“; anhören, als WAV-Datei laden, löschen. Wird der Platz knapp, ersetzt die neue die älteste – Flash und PSRAM laufen nie voll.",
+    "Neuer Reiter „Lokalisierung“: zeigt, aus welcher Richtung der Schall kommt (der ESP rechnet es aus).",
+    "Diagnose: Pegel je Mikrofon viermal pro Sekunde.",
+    "Einrichtungs-WLAN: eine Zeile mit Zustand, Grund und Countdown, ein Schalter, QR-Code und Code kompakt.",
+    "Geräte-Knopf oben zeigt Anschluss und Firmware, aufgeklappt alle Details.",
+    "Firmware-Update: Changelog, ältere Versionen wählbar, Update übers WLAN direkt aus dem Internet.",
+    "Status passt zu den Einstellungen: kein „wartet auf Klatscher“ bei ausgeschalteter Kalibrierung; Hinweis, wenn kein Mikrofon Ton liefert oder die Aufnahme nirgends hingeht; ein gespeichertes, gerade nicht erreichbares WLAN gilt als eingetragen.",
+    "Pegel auf der Startseite auch ohne Aufnahme.",
+    "Behoben: Beim Stoppen des Audios konnte der Audio-Task in seltenen Fällen aus einem schon gelöschten Kanal lesen."
+   ]
+  },
+  {
+   "version": "2.4.4",
+   "changes": [
+    "Sicherheit: zufälliger Einrichtungscode statt eines aus der Gerätekennung berechenbaren (ändert sich beim Update einmal – Etikett neu drucken).",
+    "Änderungen nimmt das Gerät nur noch von seiner eigenen Seite an (Schutz vor fremden Webseiten im selben Browser).",
+    "Empfänger: Audio erst nach der Anmeldung des Geräts, eine JSON-Datei zu jeder Aufnahme, Lücken bis 10 min mit Stille aufgefüllt."
+   ]
+  },
+  {
+   "version": "2.4.3",
+   "changes": [
+    "Bluetooth ab Werk aus: es belegte fast den ganzen Arbeitsspeicher, Handys kamen dann nicht ins Einrichtungs-WLAN.",
+    "Rund 38 kB mehr freier Arbeitsspeicher; die Diagnose zeigt Speicher je Task und verlorene Audioblöcke."
+   ]
+  },
+  {
+   "version": "2.4.2",
+   "changes": [
+    "Web-Tool: mehrere Geräte – wechseln, hinzufügen, trennen; das zuletzt benutzte verbindet sich zuerst."
+   ]
+  },
+  {
+   "version": "2.4.1",
+   "changes": [
+    "Web-Tool fragt ein startendes Gerät weiter, Konsole immer erreichbar, „ESP neu starten“ über USB, erkennt Flash-Modus und Absturzschleifen."
+   ]
+  },
+  {
+   "version": "2.4.0",
+   "changes": [
+    "Touchfläche, BOOT-Taste und Chip-Temperatur; das Einrichtungs-WLAN öffnet sich nach dem Einschalten und wenn das WLAN weg ist; die blaue LED zeigt das WLAN."
+   ]
+  }
+ ]
+}
