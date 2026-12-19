@@ -1,0 +1,126 @@
+{
+ "generated": "2026-12-19T05:45Z",
+ "bounds": [
+  [
+   46.2,
+   9.3
+  ],
+  [
+   48.0,
+   16.2
+  ]
+ ],
+ "size": [
+  690,
+  264
+ ],
+ "windows": [
+  {
+   "a": "a_p72.png",
+   "b": "b_p72.png",
+   "stats": {
+    "snow_max": 67.6,
+    "snow_p99": 24.9,
+    "wind_max": 171.6,
+    "wind_p95": 55.8,
+    "sl_median": 1336
+   },
+   "id": "p72",
+   "kind": "past",
+   "hours": 72,
+   "source": "inca-v1-1h-1km",
+   "start": "2026-12-16T05:00Z",
+   "end": "2026-12-19T05:00Z",
+   "hours_ok": 72
+  },
+  {
+   "a": "a_p48.png",
+   "b": "b_p48.png",
+   "stats": {
+    "snow_max": 67.6,
+    "snow_p99": 24.9,
+    "wind_max": 171.6,
+    "wind_p95": 55.8,
+    "sl_median": 1336
+   },
+   "id": "p48",
+   "kind": "past",
+   "hours": 48,
+   "source": "inca-v1-1h-1km",
+   "start": "2026-12-17T05:00Z",
+   "end": "2026-12-19T05:00Z",
+   "hours_ok": 48
+  },
+  {
+   "a": "a_p24.png",
+   "b": "b_p24.png",
+   "stats": {
+    "snow_max": 65.7,
+    "snow_p99": 21.9,
+    "wind_max": 171.6,
+    "wind_p95": 54.7,
+    "sl_median": 1345
+   },
+   "id": "p24",
+   "kind": "past",
+   "hours": 24,
+   "source": "inca-v1-1h-1km",
+   "start": "2026-12-18T05:00Z",
+   "end": "2026-12-19T05:00Z",
+   "hours_ok": 24
+  },
+  {
+   "a": "a_f24.png",
+   "b": "b_f24.png",
+   "stats": {
+    "snow_max": 63.6,
+    "snow_p99": 28.7,
+    "wind_max": 72.6,
+    "wind_p95": 36.4,
+    "sl_median": 1457
+   },
+   "id": "f24",
+   "kind": "forecast",
+   "hours": 24,
+   "source": "nwp-v2-1h-1km",
+   "ref": "2026-12-18T18:00Z",
+   "start": "2026-12-18T23:00Z",
+   "end": "2026-12-19T23:00Z",
+   "hours_ok": 24,
+   "stale": true
+  },
+  {
+   "a": "a_f48.png",
+   "b": "b_f48.png",
+   "stats": {
+    "snow_max": 131.5,
+    "snow_p99": 56.6,
+    "wind_max": 98.2,
+    "wind_p95": 42.8,
+    "sl_median": 1781
+   },
+   "id": "f48",
+   "kind": "forecast",
+   "hours": 48,
+   "source": "nwp-v2-1h-1km",
+   "ref": "2026-12-18T18:00Z",
+   "start": "2026-12-18T23:00Z",
+   "end": "2026-12-20T23:00Z",
+   "hours_ok": 48,
+   "stale": true
+  }
+ ],
+ "errors": {
+  "nwp": "HTTPSConnectionPool(host='dataset.api.hub.geosphere.at', port=443): Read timed out. (read timeout=300)"
+ },
+ "diag": {},
+ "attribution": "GeoSphere Austria (CC BY 4.0)",
+ "inca_end": "2026-12-19T05:00Z",
+ "snowdepth": {
+  "file": "snowdepth.png",
+  "day": "2026-12-17",
+  "source": "snowgrid_cl-v2-1d-1km",
+  "max_cm": 412
+ },
+ "t0": "2026-12-19T05:00Z"
+}
