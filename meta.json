@@ -1,0 +1,133 @@
+{
+ "generated": "2027-01-02T15:53Z",
+ "bounds": [
+  [
+   46.2,
+   9.3
+  ],
+  [
+   48.0,
+   16.2
+  ]
+ ],
+ "size": [
+  690,
+  264
+ ],
+ "windows": [
+  {
+   "a": "a_p72.png",
+   "b": "b_p72.png",
+   "stats": {
+    "snow_max": 145.3,
+    "snow_p99": 41.1,
+    "wind_max": 219.7,
+    "wind_p95": 73.8,
+    "sl_median": 829
+   },
+   "id": "p72",
+   "kind": "past",
+   "hours": 72,
+   "source": "inca-v1-1h-1km",
+   "start": "2026-12-30T15:00Z",
+   "end": "2027-01-02T15:00Z",
+   "hours_ok": 72
+  },
+  {
+   "a": "a_p48.png",
+   "b": "b_p48.png",
+   "stats": {
+    "snow_max": 96.4,
+    "snow_p99": 34.8,
+    "wind_max": 219.7,
+    "wind_p95": 73.1,
+    "sl_median": 656
+   },
+   "id": "p48",
+   "kind": "past",
+   "hours": 48,
+   "source": "inca-v1-1h-1km",
+   "start": "2026-12-31T15:00Z",
+   "end": "2027-01-02T15:00Z",
+   "hours_ok": 48
+  },
+  {
+   "a": "a_p24.png",
+   "b": "b_p24.png",
+   "stats": {
+    "snow_max": 72.3,
+    "snow_p99": 27.0,
+    "wind_max": 219.7,
+    "wind_p95": 72.4,
+    "sl_median": 615
+   },
+   "id": "p24",
+   "kind": "past",
+   "hours": 24,
+   "source": "inca-v1-1h-1km",
+   "start": "2027-01-01T15:00Z",
+   "end": "2027-01-02T15:00Z",
+   "hours_ok": 24
+  },
+  {
+   "a": "a_f24.png",
+   "b": "b_f24.png",
+   "stats": {
+    "snow_max": 66.3,
+    "snow_p99": 34.8,
+    "wind_max": 80.6,
+    "wind_p95": 34.6,
+    "sl_median": 226
+   },
+   "id": "f24",
+   "kind": "forecast",
+   "hours": 24,
+   "source": "nwp-v2-1h-1km",
+   "ref": "2027-01-02T09:00Z",
+   "start": "2027-01-02T15:00Z",
+   "end": "2027-01-03T15:00Z",
+   "hours_ok": 24
+  },
+  {
+   "a": "a_f48.png",
+   "b": "b_f48.png",
+   "stats": {
+    "snow_max": 74.6,
+    "snow_p99": 46.1,
+    "wind_max": 80.6,
+    "wind_p95": 37.8,
+    "sl_median": 202
+   },
+   "id": "f48",
+   "kind": "forecast",
+   "hours": 48,
+   "source": "nwp-v2-1h-1km",
+   "ref": "2027-01-02T09:00Z",
+   "start": "2027-01-02T15:00Z",
+   "end": "2027-01-04T15:00Z",
+   "hours_ok": 48
+  }
+ ],
+ "errors": {},
+ "diag": {
+  "snowlmt": {
+   "roughness_as_is": 32.4,
+   "roughness_plus_terrain": 210.6,
+   "corr_with_terrain": 0.065,
+   "treated_as_above_ground": false,
+   "min": 194,
+   "max": 1605
+  },
+  "snowlmt_above_ground": false
+ },
+ "attribution": "GeoSphere Austria (CC BY 4.0)",
+ "inca_end": "2027-01-02T15:00Z",
+ "nwp_ref": "2027-01-02T09:00Z",
+ "snowdepth": {
+  "file": "snowdepth.png",
+  "day": "2026-12-31",
+  "source": "snowgrid_cl-v2-1d-1km",
+  "max_cm": 538
+ },
+ "t0": "2027-01-02T15:00Z"
+}
